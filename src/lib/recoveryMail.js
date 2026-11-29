@@ -44,7 +44,7 @@ export function recoveryMessage(code,origin){
   .map(([path,label])=>`<a href="${base}/${path}" style="display:inline-block;margin:4px;color:#164d31;font-weight:bold">${label}</a>`).join(' &nbsp; ');
  return {
   subject:'كود استرجاع كلمة المرور | لقطة',
-  text:'كود استرجاع كلمة المرور لحسابك في لقطة:\n'+code+'\n\nانسخ الكود وأدخله في صفحة استرجاع كلمة المرور اللي فتحتها على لقطة. صالح لمدة ١٥ دقيقة ويُستخدم مرة واحدة. لو ما طلبتش الاسترجاع، تجاهل الرسالة.',
+  text:'كود استرجاع كلمة المرور لحسابك في لقطة:\n'+code+'\n\nانسخ الكود وأدخله في صفحة استرجاع كلمة المرور اللي فتحتها على لقطة. صالح لمدة ١٥ دقيقة ويُستخدم مرة واحدة. لو ما طلبتش الاسترجاع، تجاهل الرسالة.\n\nفيسبوك: '+facebook+'\nواتساب: https://wa.me/201029982892\nإنستجرام: https://www.instagram.com/la2ttaa/',
   html:`<!doctype html><html lang="ar" dir="rtl"><body style="margin:0;background:#f0f5ef;color:#19412f;font-family:Tahoma,Arial,sans-serif">
   <table role="presentation" dir="rtl" width="100%" cellspacing="0" cellpadding="0" bgcolor="#f0f5ef"><tr><td align="center" style="padding:24px 10px">
   <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:548px;background:#fff;border-top:5px solid #137045;border-radius:14px">
@@ -59,8 +59,8 @@ export function recoveryMessage(code,origin){
   </td></tr>
   <tr><td align="center" bgcolor="#e9f2e7" style="padding:20px 12px;color:#19412f;font-size:13px;line-height:1.7">
    <a href="${facebook}" style="display:inline-block;margin:0 5px">${image('facebook',26,'لقطة على فيسبوك')}</a>
-   <span style="display:inline-block;margin:0 5px">${image('whatsapp',26,'واتساب')}</span>
-   <span style="display:inline-block;margin:0 5px">${image('instagram',26,'إنستجرام')}</span>
+   <a href="https://wa.me/201029982892" style="display:inline-block;margin:0 5px">${image('whatsapp',26,'واتساب')}</a>
+   <a href="https://www.instagram.com/la2ttaa/" style="display:inline-block;margin:0 5px">${image('instagram',26,'إنستجرام')}</a>
    <p style="margin:8px 0">${footerLinks}</p>
    <p style="margin:6px 0 14px">لقطة، فاكهة طازجة لحد باب بيتك في مدينة 15 مايو.</p>
    ${image('lotta',88,'شعار لقطة')}
