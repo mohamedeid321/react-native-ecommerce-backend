@@ -228,13 +228,24 @@ export async function listGuestOrdersByPhone(req,res){
  }catch(error){return serverError(res,error,'guest tracking');}
 }
 
+function cannotCancelDispatched(res,status){
+ if(!['out_for_delivery','delivered'].includes(status))return false;
+ res.status(409).json({success:false,code:'ORDER_OUT_FOR_DELIVERY',message:'عفوًا، لم يتم إلغاء الطلب. الطلب خرج للتوصيل بالفعل.'});
+ return true;
+}
+
 export async function cancelGuestOrder(req,res){
  res.set('Cache-Control','no-store');
  const order=await matchGuestOrder(req,res,true);
  if(!order)return;
  if(order.status==='cancelled')return res.json({success:true,message:'تم إلغاء الطلب'});
- if(!CUSTOMER_CANCELLABLE.includes(order.status))return fail(res,400,'لا يمكن إلغاء الطلب بعد خروجه للتوصيل');
- if(!await transition(order,'cancelled','customer'))return fail(res,409,'حالة الطلب اتغيرت، حدّث الصفحة');
+ if(cannotCancelDispatched(res,order.status))return;
+ if(!CUSTOMER_CANCELLABLE.includes(order.status))return fail(res,400,'لا يمكن إلغاء الطلب في حالته الحالية');
+ if(!await transition(order,'cancelled','customer')){
+  const latest=await Order.findById(order._id).select('status').lean();
+  if(cannotCancelDispatched(res,latest?.status))return;
+  return fail(res,409,'حالة الطلب اتغيرت، حدّث الصفحة');
+ }
  await notifyAdmins({title:'تم إلغاء طلب',body:`العميل ألغى الطلب #${order.orderNumber}`,orderId:order._id});
  return res.json({success:true,message:'تم إلغاء الطلب'});
 }
@@ -297,10 +308,13 @@ export const cancelOrder = async (req, res) => {
     if (!order || String(order.user) !== String(req.user._id)) {
       return fail(res, 404, "الطلب غير موجود");
     }
+    if (cannotCancelDispatched(res,order.status))return;
     if (!CUSTOMER_CANCELLABLE.includes(order.status)) {
-      return fail(res, 400, "لا يمكن إلغاء الطلب بعد خروجه للتوصيل");
+      return fail(res, 400, "لا يمكن إلغاء الطلب في حالته الحالية");
     }
     if (!(await transition(order, "cancelled", "customer"))) {
+      const latest=await Order.findById(order._id).select('status').lean();
+      if(cannotCancelDispatched(res,latest?.status))return;
       return fail(res, 409, "حالة الطلب اتغيرت، حدّث الصفحة");
     }
     await notifyAdmins({
