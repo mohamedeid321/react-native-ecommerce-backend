@@ -156,11 +156,11 @@ function checkout({guest=false,quote=false}={}){
    });
    release();release=undefined;
    if(quote)return res.json({success:true,quote:preview});
-   if(!replayed){
-    await publicCache.invalidate('catalog','search');
-    await notifyAdmins({title:'طلب جديد',body:`طلب #${order.orderNumber}`,orderId:order._id}).catch(()=>{});
-   }
-   return reply(order,replayed?200:201);
+   if(replayed)return reply(order,200);
+   await publicCache.invalidate('catalog','search');
+   reply(order,201);
+   // The order is committed. Push delivery must not delay the customer's receipt.
+   await notifyAdmins({title:'طلب جديد',body:`طلب #${order.orderNumber}`,orderId:order._id}).catch(()=>{});
   }catch(error){
    if(error.checkoutStatus)return fail(res,error.checkoutStatus,error.message);
    if(!quote&&key&&error.code===11000){const existing=await Order.findOne(prior);if(existing)return reply(existing,200)}
