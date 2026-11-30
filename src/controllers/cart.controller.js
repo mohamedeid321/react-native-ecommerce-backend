@@ -2,7 +2,7 @@ import {getShopSettings,ShopSettings} from "../models/shopSettings.model.js";
 import Order from "../models/order.model.js";
 import Cart from "../models/cart.model.js";
 import Product from "../models/product.model.js";
-import { MAX_QTY } from "../config/shop.js";
+import { MAX_QTY, PRODUCT_LIMIT_MESSAGE } from "../config/shop.js";
 import { computeTotals, round2, unitPriceOf } from "../utils/pricing.js";
 import { fail, isValidId, serverError } from "../utils/http.js";
 
@@ -82,7 +82,7 @@ export const addToCart = async (req, res) => {
     const { productId } = req.body;
     const quantity = parseQuantity(req.body.quantity ?? 1);
     if (!isValidId(productId)) return fail(res, 404, "المنتج غير موجود");
-    if (!quantity) return fail(res, 400, "الكمية غير صحيحة");
+    if (!quantity) return fail(res, 400, Number(req.body.quantity)>MAX_QTY?PRODUCT_LIMIT_MESSAGE:"الكمية غير صحيحة");
 
     const product = await Product.findOne({ _id: productId, isActive: { $ne: false } });
     if (!product) return fail(res, 404, "المنتج غير موجود");
@@ -90,7 +90,8 @@ export const addToCart = async (req, res) => {
 
     const cart = await getCartDoc(req.user._id);
     const existing = cart.items.find((i) => String(i.product) === String(product._id));
-    const nextQty = Math.min(Math.round(((existing?.quantity || 0) + quantity) * 1000) / 1000, MAX_QTY);
+    const nextQty = Math.round(((existing?.quantity || 0) + quantity) * 1000) / 1000;
+    if (nextQty > MAX_QTY) return fail(res, 400, PRODUCT_LIMIT_MESSAGE);
 
     if (nextQty > product.stock) {
       return fail(res, 400, `المتاح من "${product.name}" ${product.stock} ${product.unit || ""} فقط`);
@@ -116,7 +117,7 @@ export const updateCartItem = async (req, res) => {
   try {
     const { productId } = req.params;
     const quantity = parseQuantity(req.body.quantity);
-    if (!quantity) return fail(res, 400, "الكمية غير صحيحة");
+    if (!quantity) return fail(res, 400, Number(req.body.quantity)>MAX_QTY?PRODUCT_LIMIT_MESSAGE:"الكمية غير صحيحة");
 
     const cart = await getCartDoc(req.user._id);
     const item = cart.items.find((i) => String(i.product) === String(productId));
@@ -169,6 +170,7 @@ export const mergeGuestCart = async (req,res) => {
   const requested=new Map();
   for(const line of lines){
    const quantity=parseQuantity(line?.quantity);
+   if(Number(line?.quantity)>MAX_QTY)return fail(res,400,PRODUCT_LIMIT_MESSAGE);
    if(typeof line?.productId!=="string"||!isValidId(line.productId)||quantity===null) return fail(res,400,"Invalid cart item");
    const id=line.productId.toLowerCase();
    requested.set(id,Math.max(requested.get(id)||0,quantity));

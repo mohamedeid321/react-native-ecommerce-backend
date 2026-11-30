@@ -20,6 +20,8 @@ import Counter from "../models/counter.model.js";
 import { notifyAdmins, notifyUser } from "../utils/notify.js";
 import {
   ADMIN_TRANSITIONS,
+  MAX_QTY,
+  PRODUCT_LIMIT_MESSAGE,
   CUSTOMER_STATUS_MESSAGES,
   CURRENT_STATUSES,
   CUSTOMER_CANCELLABLE,
@@ -52,8 +54,9 @@ function guestLines(lines){
  const seen=new Set();
  return lines.map(line=>{
   const {productId,quantity}=line??{};
+  if(quantity>MAX_QTY)throw Error(PRODUCT_LIMIT_MESSAGE);
   if(typeof productId!=='string'||!isValidId(productId)||seen.has(productId.toLowerCase())||
-     !Number.isFinite(quantity)||quantity<0.001||quantity>99||Math.abs(quantity*1000-Math.round(quantity*1000))>1e-8)
+     !Number.isFinite(quantity)||quantity<0.001||Math.abs(quantity*1000-Math.round(quantity*1000))>1e-8)
    throw Error('راجع المنتجات والكميات الموجودة في السلة');
   seen.add(productId.toLowerCase());
   return {product:productId.toLowerCase(),quantity};
@@ -138,11 +141,16 @@ function checkout({guest=false,quote=false}={}){
     const firstOrder=settings.firstOrderFree&&!(await Order.exists({$or:history}).session(session));
     const products=await Product.find({_id:{$in:itemsInput.map(i=>i.product)},isActive:{$ne:false}}).session(session);
     const byId=new Map(products.map(p=>[String(p._id),p]));
+    const quantitiesByProduct=new Map();
     const items=[...itemsInput].sort((a,b)=>String(a.product).localeCompare(String(b.product))).map(line=>{
      const p=byId.get(String(line.product)),quantity=line.quantity;
      if(!p)reject(409,'فيه منتج في السلة لم يعد متاحاً، راجع السلة');
-     if(!Number.isFinite(quantity)||quantity<0.001||quantity>99)reject(400,'الكمية غير صحيحة');
-     if(p.stock<quantity)reject(409,'المخزون غير كافٍ');
+     if(!Number.isFinite(quantity)||quantity<0.001)reject(400,'الكمية غير صحيحة');
+     const productKey=String(p._id);
+     const totalQuantity=Math.round(((quantitiesByProduct.get(productKey)||0)+quantity)*1000)/1000;
+     if(totalQuantity>MAX_QTY)reject(400,PRODUCT_LIMIT_MESSAGE);
+     quantitiesByProduct.set(productKey,totalQuantity);
+     if(p.stock<totalQuantity)reject(409,'المخزون غير كافٍ');
      const unitPrice=unitPriceOf(p);
      return {product:p._id,name:p.name,image:p.image,unit:p.unit,unitPrice,quantity,lineTotal:round2(unitPrice*quantity),stock:p.stock};
     });

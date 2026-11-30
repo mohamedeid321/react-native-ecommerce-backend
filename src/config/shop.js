@@ -1,7 +1,9 @@
 // إعدادات المتجر (غيّرها من هنا)
 export const DELIVERY_FEE = Number(process.env.DELIVERY_FEE ?? 15); // سعر التوصيل بالجنيه
-export const MAX_QTY = 99; // أقصى كمية للمنتج الواحد في السلة
+export const MAX_QTY = 10; // أقصى كمية للمنتج الواحد في السلة
 
+export const ACTIVE_DELIVERY_CITY = '15 مايو';
+export const PRODUCT_LIMIT_MESSAGE = 'أقصى كمية في الطلب من نفس المنتج ١٠ كيلو.';
 export const CITIES = ["15 مايو", "حلوان"]; // المدن المتاحة
 export const GOVERNORATE = "القاهرة"; // المحافظة ثابتة
 export const MAX_NEIGHBORHOOD = 36; // مجاورة من 1 إلى 36
