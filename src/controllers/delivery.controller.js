@@ -39,7 +39,7 @@ export const listCourierOrders=async(req,res)=>{
   filter.$or=[{status:{$in:CURRENT_STATUSES}},{status:'delivered',deliveryDate:localToday}];
  }
  const page=Math.min(10000,Math.max(1,parseInt(req.query.page)||1));
- const orders=await Order.find(filter).sort(req.query.history==='true'?{approvedAt:-1,_id:-1}:{deliveryDate:1,routeSequence:1,createdAt:1}).skip((page-1)*50).limit(50);
+ const orders=await Order.find(filter).select('+deliveryPin').sort(req.query.history==='true'?{approvedAt:-1,_id:-1}:{deliveryDate:1,routeSequence:1,createdAt:1}).skip((page-1)*50).limit(50);
  res.json({success:true,orders:await attachGuestContacts(orders),page});
  }catch(e){serverError(res,e,"listCourierOrders");}
 };

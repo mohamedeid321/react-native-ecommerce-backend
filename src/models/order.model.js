@@ -9,6 +9,10 @@ const orderSchema = new mongoose.Schema(
     user: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: function(){return this.source!=='guest'}, index: true },
     guestPhoneHash: {type:String,select:false,index:true},
     guestContactExpiresAt: Date,
+    deliveryPin: { type: new mongoose.Schema({lat:Number,lng:Number},{_id:false}), select:false },
+    requiresPhoneConfirmation: Boolean,
+    dailyRepeatCount: Number,
+    trackingCodeOffset: {type:Number,select:false},
     accountPhone: {type:String,select:false,index:true},
     source: { type: String, enum: ['guest', 'account'], default: 'account' },
     items: [
@@ -64,7 +68,7 @@ orderSchema.index({"delivery.phone1":1});
 orderSchema.index({ createdAt: -1 });
 orderSchema.index({courier:1,deliveryDate:1,status:1});
 orderSchema.index({user:1,checkoutKey:1},{unique:true,partialFilterExpression:{checkoutKey:{$type:"string"}}});
-orderSchema.set("toJSON",{transform(doc,ret){delete ret.checkoutKey;delete ret.guestPhoneHash;delete ret.accountPhone;return ret;}});
+orderSchema.set("toJSON",{transform(doc,ret){delete ret.checkoutKey;delete ret.trackingCodeOffset;delete ret.guestPhoneHash;delete ret.accountPhone;return ret;}});
 
 export default mongoose.models.Order || mongoose.model("Order", orderSchema);
 

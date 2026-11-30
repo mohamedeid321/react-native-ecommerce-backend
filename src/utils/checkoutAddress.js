@@ -17,7 +17,12 @@ export function checkoutAddress(input){
  data.phone1=checkoutPhone(input?.phone1);
  data.phone2=checkoutPhone(input?.phone2);
  data.whatsapp=checkoutPhone(input?.whatsapp)||data.phone1;
- if(!phonePattern.test(data.phone1)||data.phone2&&!phonePattern.test(data.phone2))throw Error('راجع أرقام التليفون');
+ if(!phonePattern.test(data.phone1)||data.phone2&&!phonePattern.test(data.phone2))throw Error('رقم الموبايل لازم يكون ١١ رقم ويبدأ بـ 010 أو 011 أو 012 أو 015');
  if(!phonePattern.test(data.whatsapp))throw Error('راجع رقم واتساب');
+ if(input?.pin!=null){
+  const {lat,lng}=input.pin;
+  if(!Number.isFinite(lat)||Math.abs(lat)>90||!Number.isFinite(lng)||Math.abs(lng)>180)throw Error('راجع دبوس موقع التوصيل');
+  data.pin={lat,lng};
+ }
  return data;
 }

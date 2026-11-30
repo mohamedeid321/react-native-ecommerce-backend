@@ -1,7 +1,6 @@
 import {ownerOnly,listAdminTeam,addAdminTeamMember,updateAdminTeamMember,renewStaffActivation} from '../controllers/adminTeam.controller.js';
 import {authRateLimit} from '../middleware/authRateLimit.js';
 import {resetStoreData} from '../controllers/adminReset.controller.js';
-import {listGuestTrackingRequests,closeGuestTrackingRequest} from '../controllers/guestTrackingRecovery.controller.js';
 import express from "express";
 import User from "../models/user.model.js";
 import Order from "../models/order.model.js";
@@ -20,8 +19,6 @@ router.post('/team',ownerOnly,authRateLimit('staff-create',15),addAdminTeamMembe
 router.patch('/team/:id',ownerOnly,updateAdminTeamMember);
 router.post('/team/:id/activation',ownerOnly,authRateLimit('staff-activate',15),renewStaffActivation);
 router.post('/reset-data',authRateLimit('admin-reset',5),resetStoreData);
-router.get('/guest-tracking-requests',listGuestTrackingRequests);
-router.patch('/guest-tracking-requests/:id',closeGuestTrackingRequest);
 const paging=q=>({page:Math.min(10000,Math.max(1,parseInt(q.page)||1)),limit:Math.min(100,Math.max(1,parseInt(q.limit)||20))});
 const customerFields="username displayName email phone disabled createdAt";
 router.get("/dashboard",async(req,res)=>{
