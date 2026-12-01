@@ -15,7 +15,7 @@ const buildCartResponse = async (cart, snapshot) => {
   const ids = cart.items.map((i) => i.product);
   if (!ids.length) return {items:[],count:0,subtotal:0,deliveryFee:0,total:0};
   const [products,existingOrder,settings] = snapshot ?? await Promise.all([
-    Product.find({ _id: { $in: ids }, isActive: { $ne: false } }).select("name image unit category price discount stock minimumQuantity").lean(),
+    Product.find({ _id: { $in: ids }, isActive: { $ne: false }, purchasable: { $ne: false } }).select("name image unit category price discount stock minimumQuantity").lean(),
     Order.exists({user:cart.user,status:{$ne:"cancelled"}}),
     getShopSettings(),
   ]);
@@ -64,7 +64,7 @@ export const getCart = async (req, res) => {
       {$limit:1},
       {$project:{user:1,items:1}},
       {$lookup:{from:Product.collection.name,localField:"items.product",foreignField:"_id",
-        pipeline:[{$match:{isActive:{$ne:false}}},{$project:{name:1,image:1,unit:1,category:1,price:1,discount:1,stock:1,minimumQuantity:1}}],as:"liveProducts"}},
+        pipeline:[{$match:{isActive:{$ne:false},purchasable:{$ne:false}}},{$project:{name:1,image:1,unit:1,category:1,price:1,discount:1,stock:1,minimumQuantity:1}}],as:"liveProducts"}},
       {$lookup:{from:Order.collection.name,localField:"user",foreignField:"user",
         pipeline:[{$match:{status:{$ne:"cancelled"}}},{$limit:1},{$project:{_id:1}}],as:"previousOrders"}},
       {$lookup:{from:ShopSettings.collection.name,pipeline:[{$match:{_id:"shop"}},{$project:{deliveryFee:1,freeDeliveryThreshold:1,firstOrderFree:1}}],as:"pricingSettings"}}
@@ -85,7 +85,7 @@ export const addToCart = async (req, res) => {
     if (!isValidId(productId)) return fail(res, 404, "المنتج غير موجود");
     if (!quantity) return fail(res, 400, Number(req.body.quantity)>MAX_QTY?PRODUCT_LIMIT_MESSAGE:"الكمية غير صحيحة");
 
-    const product = await Product.findOne({ _id: productId, isActive: { $ne: false } });
+    const product = await Product.findOne({ _id: productId, isActive: { $ne: false }, purchasable: { $ne: false } });
     if (!product) return fail(res, 404, "المنتج غير موجود");
     if (product.stock < quantity) return fail(res, 400, "المنتج غير متوفر حالياً");
 
@@ -126,7 +126,7 @@ export const updateCartItem = async (req, res) => {
     const item = cart.items.find((i) => String(i.product) === String(productId));
     if (!item) return fail(res, 404, "المنتج غير موجود في السلة");
 
-    const product = await Product.findOne({ _id: productId, isActive: { $ne: false } });
+    const product = await Product.findOne({ _id: productId, isActive: { $ne: false }, purchasable: { $ne: false } });
     if (!product) return fail(res, 404, "المنتج غير متاح");
     const quantityError = quantityRuleError(product, quantity);
     if (quantityError) return fail(res, 400, quantityError);
@@ -181,7 +181,7 @@ export const mergeGuestCart = async (req,res) => {
    requested.set(id,Math.max(requested.get(id)||0,quantity));
   }
   const cart=await getCartDoc(req.user._id);
-  const products=await Product.find({_id:{$in:[...requested.keys()]},isActive:{$ne:false}});
+  const products=await Product.find({_id:{$in:[...requested.keys()]},isActive:{$ne:false},purchasable:{$ne:false}});
   const byId=new Map(products.map(p=>[String(p._id),p]));
   const adjustments=[];
   for(const [id,quantity] of requested){

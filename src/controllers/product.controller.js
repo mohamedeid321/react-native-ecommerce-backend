@@ -20,7 +20,7 @@ const uploadFile = (file) =>
 
 // مسح صورة من Cloudinary بالـ URL (مبترميش error)
 const deleteCloudinaryImage = async (url) => {
-  if (!url) return;
+  if (!url || url.startsWith('/assets/')) return;
   try {
     const publicId = url.split("/").pop().split(".")[0];
     await cloudinary.uploader.destroy(`products/${publicId}`);
@@ -36,6 +36,12 @@ const parseNumber = (value) =>
     : Number(value);
 
 // بيتحقق من القيم اللي اتبعتت بس (الرسائل بالعربي لأنها بتظهر للـ admin)
+const getCatalogPicture = (key) => {
+  const pictures = { kiwi: '/assets/products-hd/lotta-kiwi.webp', eshta: '/assets/products-hd/lotta-eshta.webp' };
+  return Object.hasOwn(pictures, key) ? pictures[key] : undefined;
+};
+const purchasableField = (value) => value === 'true' || value === true ? true : value === 'false' || value === false ? false : undefined;
+
 const calculateDiscount = (price, salePrice) => 100 * (1 - salePrice / price);
 const invalidSalePrice = (reference, sale) => !Number.isFinite(sale) || sale <= 0 || sale > reference;
 
@@ -92,6 +98,7 @@ export const createProduct = async (req, res) => {
     const minimumQuantity = parseNumber(req.body.minimumQuantity);
     const stock = parseNumber(req.body.stock) ?? 0;
 
+    const catalogPicture = getCatalogPicture(req.body.catalogPicture);
     const imageFile = req.files?.image?.[0];
     const detailFile = req.files?.detailImage?.[0];
 
@@ -112,15 +119,15 @@ export const createProduct = async (req, res) => {
     }
 
     // 3. صورة الكارت إجبارية (صورة التفاصيل اختيارية)
-    if (!imageFile) {
+    if (!imageFile && !catalogPicture) {
       return res
         .status(400)
         .json({ success: false, message: "صورة المنتج مطلوبة" });
     }
 
     // 4. رفع الصور
-    const imageUpload = await uploadFile(imageFile);
-    uploadedUrls.push(imageUpload.secure_url);
+    const imageUpload = imageFile ? await uploadFile(imageFile) : null;
+    if (imageUpload) uploadedUrls.push(imageUpload.secure_url);
 
     let detailImageUrl = "";
     if (detailFile) {
@@ -143,7 +150,8 @@ export const createProduct = async (req, res) => {
       stock,
       purchasePrice,
       minimumQuantity,
-      image: imageUpload.secure_url,
+      purchasable: purchasableField(req.body.purchasable),
+      image: imageUpload?.secure_url ?? catalogPicture,
       detailImage: detailImageUrl,
       extraImage: extraUrl,
     });
@@ -225,6 +233,7 @@ export const getRecommendedProducts = async (req, res) => {
           price: 1,
           stock: 1,
           minimumQuantity: 1,
+          purchasable: 1,
           discount: { $ifNull: ["$discount", 0] },
           unit: 1,
           // الـ aggregate مبيحسبش الـ virtuals فبنحسب finalPrice هنا
@@ -302,6 +311,7 @@ export const updateProduct = async (req, res) => {
       stock: parseNumber(req.body.stock),
       purchasePrice: parseNumber(req.body.purchasePrice),
       minimumQuantity: parseNumber(req.body.minimumQuantity),
+      purchasable: purchasableField(req.body.purchasable),
     };
 
     if (fields.purchasePrice !== undefined && (!Number.isFinite(fields.purchasePrice) || fields.purchasePrice < 0)) return res.status(400).json({message:'Invalid purchase price'});

@@ -139,7 +139,7 @@ function checkout({guest=false,quote=false}={}){
      if(dailyRepeatCount>3)reject(429,'عفوًا، طلبت ٣ مرات النهارده. تقدر تطلب تاني بكرة.');
     }
     const firstOrder=settings.firstOrderFree&&!(await Order.exists({$or:history}).session(session));
-    const products=await Product.find({_id:{$in:itemsInput.map(i=>i.product)},isActive:{$ne:false}}).session(session);
+    const products=await Product.find({_id:{$in:itemsInput.map(i=>i.product)},isActive:{$ne:false},purchasable:{$ne:false}}).session(session);
     const byId=new Map(products.map(p=>[String(p._id),p]));
     const quantitiesByProduct=new Map();
     const items=[...itemsInput].sort((a,b)=>String(a.product).localeCompare(String(b.product))).map(line=>{
@@ -166,7 +166,7 @@ function checkout({guest=false,quote=false}={}){
     if((guest||req.body?.quoteKey!==undefined)&&req.body?.quoteKey!==quoteKey)
      reject(409,'الإجمالي أو موعد التوصيل اتغيّر. راجع الطلب قبل التأكيد.');
     for(const {product,quantity} of items){
-     const result=await Product.updateOne({_id:product,isActive:{$ne:false},stock:{$gte:quantity}},{$inc:{stock:-quantity}},{session});
+     const result=await Product.updateOne({_id:product,isActive:{$ne:false},purchasable:{$ne:false},stock:{$gte:quantity}},{$inc:{stock:-quantity}},{session});
      if(!result.modifiedCount)reject(409,'المخزون غير كافٍ');
     }
     const address=Object.fromEntries(['city','governorate','neighborhood','building','apartment','floor','street','landmark','phone1','phone2'].map(k=>[k,delivery[k]]));

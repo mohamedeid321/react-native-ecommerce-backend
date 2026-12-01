@@ -33,6 +33,7 @@ const productSchema = new mongoose.Schema(
     },
     // نسبة الخصم % (السعر بعد الخصم بيتحسب في finalPrice)
     purchasePrice: { type: Number, min: 0, select: false },
+    purchasable: { type: Boolean, default: true },
     minimumQuantity: { type: Number, min: 1, max: 10, validate: Number.isInteger },
     archivedAt: Date,
     isActive: { type: Boolean, default: true },
