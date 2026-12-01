@@ -37,7 +37,7 @@ router.get("/dashboard",async(req,res)=>{
  Order.countDocuments({...pendingApproval,deliveryDate:{$lte:date}}),
  User.countDocuments({role:"customer"}),
  User.countDocuments({role:"delivery",disabled:{$ne:true}}),
- Product.find({isActive:{$ne:false},stock:{$lte:5}}).select("name unit stock image").sort({stock:1}).limit(10).lean(),
+ Product.find({isActive:{$ne:false},stockMode:'stock',stock:{$lte:5}}).select("name unit stock image").sort({stock:1}).limit(10).lean(),
  Notification.countDocuments({$or:[{audience:"admin"},{user:req.user._id}],readBy:{$ne:req.user._id}}),
  Order.find({deliveryDate:date,archivedAt:null}).select("orderNumber customer.username status total deliveryDate courier courierDeliveredAt").sort({createdAt:-1}).limit(10).lean()
  ]);

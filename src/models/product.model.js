@@ -69,6 +69,7 @@ const productSchema = new mongoose.Schema(
       type: String,
       default: "", // كجم، قطعة، علبة...
     },
+    stockMode: { type: String, enum: ['on_demand','stock'], default: 'on_demand' },
     stock: {
       type: Number,
       min: 0,

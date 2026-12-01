@@ -19,7 +19,7 @@ router.get("/",async(req,res)=>{
  Purchase.find({date}).lean()
  ]);
  const ids=[...new Set([...demand.map(d=>String(d._id)),...actual.map(a=>String(a.product))])].filter(isValidId);
- const products=await Product.find({_id:{$in:ids}}).select("name unit +purchasePrice").lean();
+ const products=await Product.find({_id:{$in:ids}}).select("name unit image +purchasePrice").lean();
  const byId=new Map(products.map(p=>[String(p._id),p]));
  const byDemand=new Map(demand.map(d=>[String(d._id),d]));
  const byActual=new Map(actual.map(a=>[String(a.product),a]));
@@ -27,7 +27,7 @@ router.get("/",async(req,res)=>{
  const d=byDemand.get(id),a=byActual.get(id),p=byId.get(id);
  const requiredQuantity=qty(d?.requiredQuantity??0),actualQuantity=a?.quantity??0;
  const estimatedUnitCost=p?.purchasePrice??null;
- return {product:id,name:d?.name??p?.name??"Unknown",unit:d?.unit??p?.unit??"",requiredQuantity,actualQuantity,variance:qty(actualQuantity-requiredQuantity),estimatedUnitCost,estimatedCost:estimatedUnitCost===null?null:round2(requiredQuantity*estimatedUnitCost),actualUnitCost:a?.unitCost??null,actualCost:a?round2(actualQuantity*a.unitCost):null,recorded:Boolean(a),supplier:a?.supplier??"",notes:a?.notes??""};
+ return {product:id,image:p?.image,name:d?.name??p?.name??"Unknown",unit:d?.unit??p?.unit??"",requiredQuantity,actualQuantity,variance:qty(actualQuantity-requiredQuantity),estimatedUnitCost,estimatedCost:estimatedUnitCost===null?null:round2(requiredQuantity*estimatedUnitCost),actualUnitCost:a?.unitCost??null,actualCost:a?round2(actualQuantity*a.unitCost):null,recorded:Boolean(a),supplier:a?.supplier??"",notes:a?.notes??""};
  }).sort((a,b)=>a.name.localeCompare(b.name,"ar"));
  const totals={estimatedCost:round2(items.reduce((s,i)=>s+(i.estimatedCost??0),0)),actualCost:round2(items.reduce((s,i)=>s+(i.actualCost??0),0)),missingEstimates:items.filter(i=>i.requiredQuantity>0&&i.estimatedCost===null).length,unrecordedProducts:items.filter(i=>i.requiredQuantity>0&&!i.recorded).length};
  res.set("Cache-Control","no-store");res.json({success:true,date,items,totals,unlinkedDemand:demand.filter(d=>!isValidId(d._id))});

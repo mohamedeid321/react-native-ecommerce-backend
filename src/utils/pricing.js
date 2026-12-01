@@ -19,3 +19,5 @@ export function quantityRuleError(product, quantity) {
     return `اختار كمية بالكيلو الصحيح تبدأ من ${minimum} كجم من "${product.name}"`;
   }
 }
+
+export const usesStock = product => product.stockMode === 'stock';

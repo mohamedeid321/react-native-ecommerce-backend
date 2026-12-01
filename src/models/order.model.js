@@ -24,6 +24,7 @@ const orderSchema = new mongoose.Schema(
         unit: { type: String, default: "" },
         unitPrice: { type: Number, required: true }, // بعد الخصم وقت الطلب
         quantity: { type: Number, required: true, min: 0.001, max: 99 },
+        stockDebited: Boolean,
         lineTotal: { type: Number, required: true },
       },
     ],

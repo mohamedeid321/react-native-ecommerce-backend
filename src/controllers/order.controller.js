@@ -28,7 +28,7 @@ import {
   FINISHED_STATUSES,
   ORDER_STATUSES,
 } from "../config/shop.js";
-import { computeTotals, round2, unitPriceOf, quantityRuleError } from "../utils/pricing.js";
+import { computeTotals, round2, unitPriceOf, quantityRuleError, usesStock } from "../utils/pricing.js";
 import { fail, isValidId, serverError } from "../utils/http.js";
 
 const restock = (items) =>
@@ -152,9 +152,9 @@ function checkout({guest=false,quote=false}={}){
      quantitiesByProduct.set(productKey,totalQuantity);
      const quantityError=quantityRuleError(p,totalQuantity);
      if(quantityError)reject(400,quantityError);
-     if(p.stock<totalQuantity)reject(409,'المخزون غير كافٍ');
+     if(usesStock(p)&&p.stock<totalQuantity)reject(409,'المخزون غير كافٍ');
      const unitPrice=unitPriceOf(p);
-     return {product:p._id,name:p.name,image:p.image,unit:p.unit,unitPrice,quantity,lineTotal:round2(unitPrice*quantity),stock:p.stock};
+     return {product:p._id,name:p.name,image:p.image,unit:p.unit,unitPrice,quantity,lineTotal:round2(unitPrice*quantity),stockDebited:usesStock(p)};
     });
     const totals=computeTotals(items,{...settings,firstOrder});
     const requiresPhoneConfirmation=totals.subtotal>=700;
@@ -165,8 +165,9 @@ function checkout({guest=false,quote=false}={}){
     if(quote){preview={items,...totals,deliveryDate,deliverySlot,quoteKey,requiresPhoneConfirmation};return}
     if((guest||req.body?.quoteKey!==undefined)&&req.body?.quoteKey!==quoteKey)
      reject(409,'الإجمالي أو موعد التوصيل اتغيّر. راجع الطلب قبل التأكيد.');
-    for(const {product,quantity} of items){
-     const result=await Product.updateOne({_id:product,isActive:{$ne:false},purchasable:{$ne:false},stock:{$gte:quantity}},{$inc:{stock:-quantity}},{session});
+    for(const {product,quantity,stockDebited} of items){
+     if(!stockDebited)continue;
+     const result=await Product.updateOne({_id:product,isActive:{$ne:false},purchasable:{$ne:false},stockMode:'stock',stock:{$gte:quantity}},{$inc:{stock:-quantity}},{session});
      if(!result.modifiedCount)reject(409,'المخزون غير كافٍ');
     }
     const address=Object.fromEntries(['city','governorate','neighborhood','building','apartment','floor','street','landmark','phone1','phone2'].map(k=>[k,delivery[k]]));
@@ -302,7 +303,7 @@ const transition = async (order,status,cancelledBy="",archive=false)=>{
  await session.withTransaction(async()=>{
   const result=await Order.updateOne({_id:order._id,status:order.status,archivedAt:null},{$set:{status,...(status==="cancelled"?{cancelledBy}:{}),...(archive?{archivedAt:at}:{})},$push:{statusHistory:{status,at}}},{session});
   changed=Boolean(result.modifiedCount);
-  if(changed&&status==="cancelled")for(const item of order.items)if(item.product)await Product.updateOne({_id:item.product},{$inc:{stock:item.quantity}},{session});
+  if(changed&&status==="cancelled")for(const item of order.items)if(item.product&&item.stockDebited!==false)await Product.updateOne({_id:item.product},{$inc:{stock:item.quantity}},{session});
  });
  if(changed && status==="cancelled")await publicCache.invalidate("catalog","search");
  return changed;

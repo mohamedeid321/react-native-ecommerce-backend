@@ -45,7 +45,7 @@ const purchasableField = (value) => value === 'true' || value === true ? true : 
 const calculateDiscount = (price, salePrice) => 100 * (1 - salePrice / price);
 const invalidSalePrice = (reference, sale) => !Number.isFinite(sale) || sale <= 0 || sale > reference;
 
-const validateFields = async ({ price, discount, stock, category, minimumQuantity }) => {
+const validateFields = async ({ price, discount, stock, category, minimumQuantity, stockMode }) => {
   if (price !== undefined && !(Number.isFinite(price) && price > 0)) {
     return "السعر لازم يكون رقم أكبر من صفر";
   }
@@ -60,6 +60,9 @@ const validateFields = async ({ price, discount, stock, category, minimumQuantit
     !(Number.isFinite(stock) && stock >= 0)
   ) {
     return "المخزون لازم يكون رقم من صفر فأكتر";
+  }
+  if (stockMode !== undefined && !['on_demand','stock'].includes(stockMode)) {
+    return 'طريقة إدارة المخزون غير صحيحة';
   }
   if (minimumQuantity !== undefined && (!Number.isInteger(minimumQuantity) || minimumQuantity < 1 || minimumQuantity > 10)) {
     return "أقل كمية لازم تكون رقم صحيح من ١ إلى ١٠";
@@ -97,6 +100,7 @@ export const createProduct = async (req, res) => {
     const discount = salePrice === undefined ? (parseNumber(req.body.discount) ?? 0) : calculateDiscount(price, salePrice);
     const minimumQuantity = parseNumber(req.body.minimumQuantity);
     const stock = parseNumber(req.body.stock) ?? 0;
+    const stockMode = req.body.stockMode;
 
     const catalogPicture = getCatalogPicture(req.body.catalogPicture);
     const imageFile = req.files?.image?.[0];
@@ -113,7 +117,7 @@ export const createProduct = async (req, res) => {
     // 2. القيم صحيحة
     const purchasePrice = parseNumber(req.body.purchasePrice);
     if (purchasePrice !== undefined && (!Number.isFinite(purchasePrice) || purchasePrice < 0)) return res.status(400).json({message:'Invalid purchase price'});
-    const invalid = await validateFields({ price, discount, stock, category, minimumQuantity });
+    const invalid = await validateFields({ price, discount, stock, category, minimumQuantity, stockMode });
     if (invalid) {
       return res.status(400).json({ success: false, message: invalid });
     }
@@ -148,6 +152,7 @@ export const createProduct = async (req, res) => {
       category,
       unit,
       stock,
+      stockMode,
       purchasePrice,
       minimumQuantity,
       purchasable: purchasableField(req.body.purchasable),
@@ -232,6 +237,7 @@ export const getRecommendedProducts = async (req, res) => {
           image: 1,
           price: 1,
           stock: 1,
+          stockMode: 1,
           minimumQuantity: 1,
           purchasable: 1,
           discount: { $ifNull: ["$discount", 0] },
@@ -309,6 +315,7 @@ export const updateProduct = async (req, res) => {
       price: parseNumber(req.body.price),
       discount: parseNumber(req.body.discount),
       stock: parseNumber(req.body.stock),
+      stockMode: req.body.stockMode,
       purchasePrice: parseNumber(req.body.purchasePrice),
       minimumQuantity: parseNumber(req.body.minimumQuantity),
       purchasable: purchasableField(req.body.purchasable),
