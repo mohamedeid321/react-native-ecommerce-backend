@@ -36,7 +36,10 @@ const parseNumber = (value) =>
     : Number(value);
 
 // بيتحقق من القيم اللي اتبعتت بس (الرسائل بالعربي لأنها بتظهر للـ admin)
-const validateFields = async ({ price, discount, stock, category }) => {
+const calculateDiscount = (price, salePrice) => 100 * (1 - salePrice / price);
+const invalidSalePrice = (reference, sale) => !Number.isFinite(sale) || sale <= 0 || sale > reference;
+
+const validateFields = async ({ price, discount, stock, category, minimumQuantity }) => {
   if (price !== undefined && !(Number.isFinite(price) && price > 0)) {
     return "السعر لازم يكون رقم أكبر من صفر";
   }
@@ -51,6 +54,9 @@ const validateFields = async ({ price, discount, stock, category }) => {
     !(Number.isFinite(stock) && stock >= 0)
   ) {
     return "المخزون لازم يكون رقم من صفر فأكتر";
+  }
+  if (minimumQuantity !== undefined && (!Number.isInteger(minimumQuantity) || minimumQuantity < 1 || minimumQuantity > 10)) {
+    return "أقل كمية لازم تكون رقم صحيح من ١ إلى ١٠";
   }
   if (category !== undefined && (typeof category !== "string" || (!CATEGORY_IDS.includes(category) && !(await Category.exists({slug:category,isActive:true}))))) {
     return "القسم غير صحيح";
@@ -80,7 +86,10 @@ export const createProduct = async (req, res) => {
     const { name, description, category } = req.body;
     const unit = (req.body.unit || "").trim();
     const price = parseNumber(req.body.price);
-    const discount = parseNumber(req.body.discount) ?? 0;
+    const salePrice = parseNumber(req.body.salePrice);
+    if (salePrice !== undefined && invalidSalePrice(price, salePrice)) return res.status(400).json({message:"سعر البيع لازم يكون أكبر من صفر ولا يتجاوز سعر قبل الخصم"});
+    const discount = salePrice === undefined ? (parseNumber(req.body.discount) ?? 0) : calculateDiscount(price, salePrice);
+    const minimumQuantity = parseNumber(req.body.minimumQuantity);
     const stock = parseNumber(req.body.stock) ?? 0;
 
     const imageFile = req.files?.image?.[0];
@@ -97,7 +106,7 @@ export const createProduct = async (req, res) => {
     // 2. القيم صحيحة
     const purchasePrice = parseNumber(req.body.purchasePrice);
     if (purchasePrice !== undefined && (!Number.isFinite(purchasePrice) || purchasePrice < 0)) return res.status(400).json({message:'Invalid purchase price'});
-    const invalid = await validateFields({ price, discount, stock, category });
+    const invalid = await validateFields({ price, discount, stock, category, minimumQuantity });
     if (invalid) {
       return res.status(400).json({ success: false, message: invalid });
     }
@@ -133,6 +142,7 @@ export const createProduct = async (req, res) => {
       unit,
       stock,
       purchasePrice,
+      minimumQuantity,
       image: imageUpload.secure_url,
       detailImage: detailImageUrl,
       extraImage: extraUrl,
@@ -214,6 +224,7 @@ export const getRecommendedProducts = async (req, res) => {
           image: 1,
           price: 1,
           stock: 1,
+          minimumQuantity: 1,
           discount: { $ifNull: ["$discount", 0] },
           unit: 1,
           // الـ aggregate مبيحسبش الـ virtuals فبنحسب finalPrice هنا
@@ -290,9 +301,16 @@ export const updateProduct = async (req, res) => {
       discount: parseNumber(req.body.discount),
       stock: parseNumber(req.body.stock),
       purchasePrice: parseNumber(req.body.purchasePrice),
+      minimumQuantity: parseNumber(req.body.minimumQuantity),
     };
 
     if (fields.purchasePrice !== undefined && (!Number.isFinite(fields.purchasePrice) || fields.purchasePrice < 0)) return res.status(400).json({message:'Invalid purchase price'});
+    const salePrice = parseNumber(req.body.salePrice);
+    const referencePrice = fields.price ?? product.price;
+    if (salePrice !== undefined) {
+      if (invalidSalePrice(referencePrice, salePrice)) return res.status(400).json({message:"سعر البيع لازم يكون أكبر من صفر ولا يتجاوز سعر قبل الخصم"});
+      fields.discount = calculateDiscount(referencePrice, salePrice);
+    }
     const invalid = await validateFields(fields);
     if (invalid) {
       return res.status(400).json({ success: false, message: invalid });

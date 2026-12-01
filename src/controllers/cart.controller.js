@@ -3,7 +3,7 @@ import Order from "../models/order.model.js";
 import Cart from "../models/cart.model.js";
 import Product from "../models/product.model.js";
 import { MAX_QTY, PRODUCT_LIMIT_MESSAGE } from "../config/shop.js";
-import { computeTotals, round2, unitPriceOf } from "../utils/pricing.js";
+import { computeTotals, round2, unitPriceOf, quantityRuleError } from "../utils/pricing.js";
 import { fail, isValidId, serverError } from "../utils/http.js";
 
 const getCartDoc = async (userId) =>
@@ -15,7 +15,7 @@ const buildCartResponse = async (cart, snapshot) => {
   const ids = cart.items.map((i) => i.product);
   if (!ids.length) return {items:[],count:0,subtotal:0,deliveryFee:0,total:0};
   const [products,existingOrder,settings] = snapshot ?? await Promise.all([
-    Product.find({ _id: { $in: ids }, isActive: { $ne: false } }).select("name image unit category price discount stock").lean(),
+    Product.find({ _id: { $in: ids }, isActive: { $ne: false } }).select("name image unit category price discount stock minimumQuantity").lean(),
     Order.exists({user:cart.user,status:{$ne:"cancelled"}}),
     getShopSettings(),
   ]);
@@ -40,6 +40,7 @@ const buildCartResponse = async (cart, snapshot) => {
       discount: p.discount || 0,
       unitPrice,
       stock: p.stock ?? 0,
+      minimumQuantity: p.minimumQuantity,
       quantity: i.quantity,
       lineTotal: round2(unitPrice * i.quantity),
     };
@@ -63,7 +64,7 @@ export const getCart = async (req, res) => {
       {$limit:1},
       {$project:{user:1,items:1}},
       {$lookup:{from:Product.collection.name,localField:"items.product",foreignField:"_id",
-        pipeline:[{$match:{isActive:{$ne:false}}},{$project:{name:1,image:1,unit:1,category:1,price:1,discount:1,stock:1}}],as:"liveProducts"}},
+        pipeline:[{$match:{isActive:{$ne:false}}},{$project:{name:1,image:1,unit:1,category:1,price:1,discount:1,stock:1,minimumQuantity:1}}],as:"liveProducts"}},
       {$lookup:{from:Order.collection.name,localField:"user",foreignField:"user",
         pipeline:[{$match:{status:{$ne:"cancelled"}}},{$limit:1},{$project:{_id:1}}],as:"previousOrders"}},
       {$lookup:{from:ShopSettings.collection.name,pipeline:[{$match:{_id:"shop"}},{$project:{deliveryFee:1,freeDeliveryThreshold:1,firstOrderFree:1}}],as:"pricingSettings"}}
@@ -93,6 +94,8 @@ export const addToCart = async (req, res) => {
     const nextQty = Math.round(((existing?.quantity || 0) + quantity) * 1000) / 1000;
     if (nextQty > MAX_QTY) return fail(res, 400, PRODUCT_LIMIT_MESSAGE);
 
+    const quantityError = quantityRuleError(product, nextQty);
+    if (quantityError) return fail(res, 400, quantityError);
     if (nextQty > product.stock) {
       return fail(res, 400, `المتاح من "${product.name}" ${product.stock} ${product.unit || ""} فقط`);
     }
@@ -125,6 +128,8 @@ export const updateCartItem = async (req, res) => {
 
     const product = await Product.findOne({ _id: productId, isActive: { $ne: false } });
     if (!product) return fail(res, 404, "المنتج غير متاح");
+    const quantityError = quantityRuleError(product, quantity);
+    if (quantityError) return fail(res, 400, quantityError);
     if (quantity > product.stock) {
       return fail(res, 400, `المتاح من "${product.name}" ${product.stock} ${product.unit || ""} فقط`);
     }
@@ -184,7 +189,9 @@ export const mergeGuestCart = async (req,res) => {
    if(!product){adjustments.push({productId:id,reason:"unavailable"});continue;}
    const existing=cart.items.find(i=>String(i.product)===id);
    const desired=Math.max(existing?.quantity||0,quantity);
-   const accepted=Math.floor(Math.min(desired,product.stock,MAX_QTY)*1000+1e-8)/1000;
+   const available=Math.min(desired,product.stock,MAX_QTY);
+   const accepted=product.minimumQuantity?Math.floor(available):Math.floor(available*1000+1e-8)/1000;
+   if(quantityRuleError(product,accepted)){adjustments.push({productId:id,reason:"quantity",quantity:existing?.quantity??0});continue;}
    if(accepted<desired)adjustments.push({productId:id,reason:"stock",quantity:accepted});
    if(accepted<0.001){cart.items=cart.items.filter(i=>String(i.product)!==id);continue;}
    if(existing)existing.quantity=accepted;else cart.items.push({product:product._id,quantity:accepted});

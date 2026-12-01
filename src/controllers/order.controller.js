@@ -28,7 +28,7 @@ import {
   FINISHED_STATUSES,
   ORDER_STATUSES,
 } from "../config/shop.js";
-import { computeTotals, round2, unitPriceOf } from "../utils/pricing.js";
+import { computeTotals, round2, unitPriceOf, quantityRuleError } from "../utils/pricing.js";
 import { fail, isValidId, serverError } from "../utils/http.js";
 
 const restock = (items) =>
@@ -150,6 +150,8 @@ function checkout({guest=false,quote=false}={}){
      const totalQuantity=Math.round(((quantitiesByProduct.get(productKey)||0)+quantity)*1000)/1000;
      if(totalQuantity>MAX_QTY)reject(400,PRODUCT_LIMIT_MESSAGE);
      quantitiesByProduct.set(productKey,totalQuantity);
+     const quantityError=quantityRuleError(p,totalQuantity);
+     if(quantityError)reject(400,quantityError);
      if(p.stock<totalQuantity)reject(409,'المخزون غير كافٍ');
      const unitPrice=unitPriceOf(p);
      return {product:p._id,name:p.name,image:p.image,unit:p.unit,unitPrice,quantity,lineTotal:round2(unitPrice*quantity),stock:p.stock};

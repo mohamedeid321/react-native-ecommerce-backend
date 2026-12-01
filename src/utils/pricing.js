@@ -12,3 +12,10 @@ export const computeTotals = (items, {firstOrder=false,deliveryFee:fee=30,freeDe
   const deliveryFee = items.length && !(firstOrder && firstOrderFree) && subtotal < freeDeliveryThreshold ? fee : 0;
   return { subtotal, deliveryFee, total: round2(subtotal + deliveryFee) };
 };
+
+export function quantityRuleError(product, quantity) {
+  const minimum = product.minimumQuantity;
+  if (minimum && (quantity < minimum || !Number.isInteger(quantity))) {
+    return `اختار كمية بالكيلو الصحيح تبدأ من ${minimum} كجم من "${product.name}"`;
+  }
+}
