@@ -15,7 +15,8 @@ import settingsRoutes from "./routes/settingsRoutes.js";
 import adminRoutes from "./routes/adminRoutes.js";
 import inventoryRoutes from "./routes/inventoryRoutes.js";
 import financeRoutes from "./routes/financeRoutes.js";
-import purchaseRoutes from "./routes/purchaseRoutes.js";
+import purchaseRoutes,{finalizePurchaseDemand} from "./routes/purchaseRoutes.js";
+import {cairoDate,shiftDay} from "./utils/financeDates.js";
 import orderRoutes from "./routes/orderRoutes.js";
 import wishlistRoutes from "./routes/wishlistRoutes.js";
 import deliveryInfoRoutes from "./routes/deliveryInfoRoutes.js";
@@ -77,8 +78,24 @@ app.use((error,req,res,next)=>{
 });
 
 if (process.env.VERCEL !== "1") {
+  let finalizedDay;
+  let finalizing=false;
+  async function closePurchaseDay(){
+    const yesterday=shiftDay(cairoDate(),-1);
+    if(finalizing||finalizedDay===yesterday)return;
+    finalizing=true;
+    try{
+      if(mongoose.connection.readyState!==1)await connectDB();
+      await finalizePurchaseDemand(yesterday);
+      finalizedDay=yesterday;
+    }catch(error){
+      console.error('Daily purchase close failed',error.name);
+    }finally{finalizing=false;}
+  }
+  setInterval(closePurchaseDay,30000).unref();
   app.listen(PORT, () => {
     console.log(`Server running on port ${PORT}`);
+    void closePurchaseDay();
   });
 }
 

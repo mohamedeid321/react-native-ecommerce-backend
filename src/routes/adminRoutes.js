@@ -25,10 +25,11 @@ router.get("/dashboard",async(req,res)=>{
  try{
  const date=req.query.date??cairoDate();if(!validDate(date))return fail(res,400,"Invalid date");
  const instant={$gte:cairoDayStart(date),$lt:cairoDayStart(shiftDay(date,1))};
- const active={status:{$in:CURRENT_STATUSES}};
- const pendingApproval={status:"out_for_delivery",courierDeliveredAt:{$type:"date"}};
- const [groups,booked,approved,collected,overdue,unassigned,pending,customers,couriers,lowStock,unread,recentOrders]=await Promise.all([
- Order.aggregate([{$match:{deliveryDate:date,archivedAt:null}},{$group:{_id:"$status",count:{$sum:1},total:{$sum:"$total"}}}]),
+ const active={archivedAt:null,status:{$in:CURRENT_STATUSES}};
+ const pendingApproval={archivedAt:null,status:"out_for_delivery",courierDeliveredAt:{$type:"date"}};
+ const [groups,deliveryCount,booked,approved,collected,overdue,unassigned,pending,customers,couriers,lowStock,unread,recentOrders]=await Promise.all([
+ Order.aggregate([{$match:{createdAt:instant,archivedAt:null}},{$group:{_id:"$status",count:{$sum:1},total:{$sum:"$total"}}}]),
+ Order.countDocuments({deliveryDate:date,archivedAt:null}),
  Order.aggregate([{$match:{createdAt:instant,status:{$ne:"cancelled"}}},{$group:{_id:null,count:{$sum:1},total:{$sum:"$total"}}}]),
  Order.aggregate([{$match:{approvedAt:instant,status:"delivered"}},{$group:{_id:null,count:{$sum:1},total:{$sum:"$total"}}}]),
  Order.aggregate([{$match:{courierDeliveredAt:instant,collectedAmount:{$type:"number"}}},{$group:{_id:null,total:{$sum:"$collectedAmount"}}}]),
@@ -39,10 +40,10 @@ router.get("/dashboard",async(req,res)=>{
  User.countDocuments({role:"delivery",disabled:{$ne:true}}),
  Product.find({isActive:{$ne:false},stockMode:'stock',stock:{$lte:5}}).select("name unit stock image").sort({stock:1}).limit(10).lean(),
  Notification.countDocuments({$or:[{audience:"admin"},{user:req.user._id}],readBy:{$ne:req.user._id}}),
- Order.find({deliveryDate:date,archivedAt:null}).select("orderNumber customer.username status total deliveryDate courier courierDeliveredAt").sort({createdAt:-1}).limit(10).lean()
+ Order.find({createdAt:instant,archivedAt:null}).select("orderNumber customer.username status total deliveryDate courier courierDeliveredAt").sort({createdAt:-1}).limit(10).lean()
  ]);
  const byStatus=Object.fromEntries(ORDER_STATUSES.map(s=>[s,groups.find(g=>g._id===s)?.count??0]));
- res.json({success:true,date,byStatus,scheduledOrders:Object.values(byStatus).reduce((s,n)=>s+n,0),bookedOrders:booked[0]?.count??0,bookedSales:round2(booked[0]?.total??0),approvedDeliveries:approved[0]?.count??0,realizedRevenue:round2(approved[0]?.total??0),cashCollected:round2(collected[0]?.total??0),alerts:{overdue,unassigned,pendingApproval:pending,unreadNotifications:unread},customers,activeCouriers:couriers,lowStock,recentOrders});
+ res.json({success:true,date,byStatus,scheduledOrders:Object.values(byStatus).reduce((s,n)=>s+n,0),deliveryCount,bookedOrders:booked[0]?.count??0,bookedSales:round2(booked[0]?.total??0),approvedDeliveries:approved[0]?.count??0,realizedRevenue:round2(approved[0]?.total??0),cashCollected:round2(collected[0]?.total??0),alerts:{overdue,unassigned,pendingApproval:pending,unreadNotifications:unread},customers,activeCouriers:couriers,lowStock,recentOrders});
  }catch(e){serverError(res,e,"adminDashboard");}
 });
 router.get("/customers",async(req,res)=>{
