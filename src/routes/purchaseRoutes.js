@@ -22,11 +22,15 @@ async function bookedDemand(date,closed){
  const filter={createdAt:{$gte:start,$lt:end}};
  if(closed){
   // After midnight, later cancellations belong to operations, not the closed shopping list.
+  filter.$or=[{archivedAt:null},{archivedAt:{$gte:end}}];
   filter.$nor=[
    {statusHistory:{$elemMatch:{status:'cancelled',at:{$lt:end}}}},
    {status:'cancelled',updatedAt:{$lt:end},'statusHistory.status':{$ne:'cancelled'}},
   ];
- }else filter.status={$ne:'cancelled'};
+ }else {
+  filter.archivedAt=null;
+  filter.status={$ne:'cancelled'};
+ }
  const [result]=await Order.aggregate([{$match:filter},{$facet:{
   counts:[{$count:'total'}],
   demand:[{$unwind:'$items'},demandGroup],
