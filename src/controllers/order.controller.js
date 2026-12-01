@@ -213,19 +213,32 @@ export const quoteOrder=checkout({quote:true});
 export const createGuestOrder=checkout({guest:true});
 export const quoteGuestOrder=checkout({guest:true,quote:true});
 
-const trackAttemptsScript="local n=redis.call('INCR',KEYS[1]); if n==1 then redis.call('EXPIRE',KEYS[1],ARGV[1]) end; return n";
+const trackAttemptsScript="local n=tonumber(redis.call('GET',KEYS[1]) or '0'); if n>=8 then return 0 end; n=redis.call('INCR',KEYS[1]); if n==1 then redis.call('EXPIRE',KEYS[1],ARGV[1]) end; return 1";
+const releaseTrackingAttempt="local n=tonumber(redis.call('GET',KEYS[1]) or '0'); if n==1 then redis.call('DEL',KEYS[1]) elseif n>1 then redis.call('DECR',KEYS[1]) end";
+const guestTrackingFields='orderNumber status statusHistory createdAt deliveryDate deliverySlot courierDeliveredAt requiresPhoneConfirmation';
+function guestTrackingSummary(order){
+ const {orderNumber,status,statusHistory,createdAt,deliveryDate,deliverySlot,courierDeliveredAt,requiresPhoneConfirmation}=order;
+ return {orderNumber,status,statusHistory,createdAt,deliveryDate,deliverySlot,courierDeliveredAt,requiresPhoneConfirmation};
+}
 async function matchGuestOrder(req,res,includeItems=false){
  const phone=checkoutPhone(req.body?.phone),code=req.body?.code;
  if(!dailyPhonePattern.test(phone)||typeof code!=='string'||!/^\d{4}$/.test(code)){
   fail(res,400,'اكتب رقم الموبايل وكود التتبّع المكوّن من ٤ أرقام');return null;
  }
  if(!process.env.JWT_ACCESS_SECRET){fail(res,503,'التتبّع غير متاح مؤقتًا');return null;}
- const attempts=await getRedis().eval(trackAttemptsScript,1,'lotta:track-phone:'+guestPhoneFingerprint(phone),86400);
- if(Number(attempts)>8){res.set('Retry-After','86400');fail(res,429,'محاولات كتير. جرّب بكرة أو تواصل مع خدمة العملاء.');return null;}
- const fields='orderNumber source status statusHistory createdAt deliveryDate deliverySlot courierDeliveredAt requiresPhoneConfirmation +trackingCodeOffset +checkoutKey';
- const candidates=await Order.find({source:'guest',guestPhoneHash:guestPhoneFingerprint(phone),createdAt:{$gte:trackingCutoff()}}).select(includeItems?fields+' items':fields).limit(50).lean();
+ const fingerprint=guestPhoneFingerprint(phone);
+ const redis=getRedis(),key='lotta:track-invalid:'+fingerprint;
+ const admitted=await redis.eval(trackAttemptsScript,1,key,86400);
+ if(!Number(admitted)){
+  const remaining=await redis.ttl(key);
+  res.set('Retry-After',String(Math.max(1,remaining)));
+  fail(res,429,'محاولات كتير. جرّب بعد انتهاء مدة الانتظار أو تواصل مع خدمة العملاء.');return null;
+ }
+ const fields=guestTrackingFields+' +trackingCodeOffset +checkoutKey';
+ const candidates=await Order.find({source:'guest',guestPhoneHash:fingerprint,createdAt:{$gte:trackingCutoff()}}).select(includeItems?fields+' items':fields).limit(50).lean();
  const matches=candidates.filter(order=>{const expected=trackingCode(order);return expected&&timingSafeEqual(Buffer.from(expected),Buffer.from(code));});
  if(matches.length!==1){fail(res,404,'رقم الموبايل أو كود التتبّع غير صحيح، أو انتهت صلاحيته');return null;}
+ await redis.eval(releaseTrackingAttempt,1,key);
  return matches[0];
 }
 export async function listGuestOrdersByPhone(req,res){
@@ -233,14 +246,13 @@ export async function listGuestOrdersByPhone(req,res){
  try{
   const order=await matchGuestOrder(req,res);
   if(!order)return;
-  const {orderNumber,status,statusHistory,createdAt,deliveryDate,deliverySlot,courierDeliveredAt,requiresPhoneConfirmation}=order;
-  return res.json({order:{orderNumber,status,statusHistory,createdAt,deliveryDate,deliverySlot,courierDeliveredAt,requiresPhoneConfirmation}});
+  return res.json({order:guestTrackingSummary(order)});
  }catch(error){return serverError(res,error,'guest tracking');}
 }
 
-function cannotCancelDispatched(res,status){
+function cannotCancelDispatched(res,status,order){
  if(!['out_for_delivery','delivered'].includes(status))return false;
- res.status(409).json({success:false,code:'ORDER_OUT_FOR_DELIVERY',message:'عفوًا، لم يتم إلغاء الطلب. الطلب خرج للتوصيل بالفعل.'});
+ res.status(409).json({success:false,code:'ORDER_OUT_FOR_DELIVERY',order,message:'عفوًا، لم يتم إلغاء الطلب. الطلب خرج للتوصيل بالفعل.'});
  return true;
 }
 
@@ -249,11 +261,11 @@ export async function cancelGuestOrder(req,res){
  const order=await matchGuestOrder(req,res,true);
  if(!order)return;
  if(order.status==='cancelled')return res.json({success:true,message:'تم إلغاء الطلب'});
- if(cannotCancelDispatched(res,order.status))return;
+ if(cannotCancelDispatched(res,order.status,guestTrackingSummary(order)))return;
  if(!CUSTOMER_CANCELLABLE.includes(order.status))return fail(res,400,'لا يمكن إلغاء الطلب في حالته الحالية');
  if(!await transition(order,'cancelled','customer')){
-  const latest=await Order.findById(order._id).select('status').lean();
-  if(cannotCancelDispatched(res,latest?.status))return;
+  const latest=await Order.findById(order._id).select(guestTrackingFields).lean();
+  if(latest&&cannotCancelDispatched(res,latest.status,guestTrackingSummary(latest)))return;
   return fail(res,409,'حالة الطلب اتغيرت، حدّث الصفحة');
  }
  await notifyAdmins({title:'تم إلغاء طلب',body:`العميل ألغى الطلب #${order.orderNumber}`,orderId:order._id});

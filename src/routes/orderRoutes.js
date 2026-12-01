@@ -16,8 +16,8 @@ import {
 const router = express.Router();
 router.post("/guest/quote",authRateLimit("guest-quote",30),quoteGuestOrder);
 router.post("/guest",authRateLimit("guest-order",12),createGuestOrder);
-router.post("/guest/lookup",authRateLimit("guest-phone-tracking",8),listGuestOrdersByPhone);
-router.post("/guest/cancel",authRateLimit("guest-phone-tracking",8),cancelGuestOrder);
+router.post("/guest/lookup",authRateLimit("guest-lookup-ip",60),listGuestOrdersByPhone);
+router.post("/guest/cancel",authRateLimit("guest-cancel-ip",30),cancelGuestOrder);
 router.use(protectRoute);
 const courierOnly=(req,res,next)=>req.user.role==="delivery"?next():res.status(403).json({message:"Courier only"});
 router.get("/couriers",adminRoute,listCouriers);

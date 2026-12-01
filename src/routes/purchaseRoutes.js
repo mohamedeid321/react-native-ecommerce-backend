@@ -12,14 +12,17 @@ const validDate=d=>typeof d==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&Number.is
 const qty=n=>Math.round(n*1000)/1000;
 router.get("/",async(req,res)=>{
  try{
- const date=req.query.date??today();
- if(!validDate(date))return fail(res,400,"Invalid date");
+ const requestedDate=req.query.date;
+ if(requestedDate!==undefined&&!validDate(requestedDate))return fail(res,400,"Invalid date");
+ const allCurrent=requestedDate===undefined&&req.query.scope==='current';
+ const date=allCurrent?null:requestedDate??today();
+ const orderFilter=allCurrent?{status:{$in:['placed','preparing','out_for_delivery']}}:{deliveryDate:date,status:{$ne:'cancelled'}};
  const [demand,actual]=await Promise.all([
- Order.aggregate([{$match:{deliveryDate:date,status:{$ne:"cancelled"}}},{$unwind:"$items"},{$group:{_id:"$items.product",name:{$first:"$items.name"},unit:{$first:"$items.unit"},requiredQuantity:{$sum:"$items.quantity"}}}]),
- Purchase.find({date}).lean()
+ Order.aggregate([{$match:orderFilter},{$unwind:"$items"},{$group:{_id:{$ifNull:["$items.product",{$concat:["unlinked:",{$ifNull:["$items.name",""]},":",{$ifNull:["$items.unit",""]}]}]},name:{$first:"$items.name"},unit:{$first:"$items.unit"},requiredQuantity:{$sum:"$items.quantity"}}}]),
+ allCurrent?[]:Purchase.find({date}).lean()
  ]);
  const ids=[...new Set([...demand.map(d=>String(d._id)),...actual.map(a=>String(a.product))])].filter(isValidId);
- const products=await Product.find({_id:{$in:ids}}).select("name unit image +purchasePrice").lean();
+ const products=await Product.find({_id:{$in:ids.filter(isValidId)}}).select("name unit image +purchasePrice").lean();
  const byId=new Map(products.map(p=>[String(p._id),p]));
  const byDemand=new Map(demand.map(d=>[String(d._id),d]));
  const byActual=new Map(actual.map(a=>[String(a.product),a]));
