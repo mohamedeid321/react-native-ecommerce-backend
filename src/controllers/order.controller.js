@@ -156,7 +156,6 @@ function checkout({guest=false,quote=false}={}){
     });
     const totals=computeTotals(items,{...settings,firstOrder});
     const requiresPhoneConfirmation=totals.subtotal>=700;
-    if(requiresPhoneConfirmation){totals.deliveryFee=0;totals.total=totals.subtotal;}
     const initialStatus=requiresPhoneConfirmation?'placed':'preparing';
     const deliveryDate=scheduledDeliveryDate(new Date(),deliverySlot===undefined?settings.cutoffHour:24);
     const pricedItems=items.map(({product,quantity,unitPrice})=>[String(product),quantity,unitPrice]);
@@ -401,7 +400,8 @@ export async function archiveOrder(req,res){
   const {id}=req.params;
   const order=isValidId(id)?await Order.findOne({_id:id,archivedAt:null}):null;
   if(!order)return fail(res,404,"الطلب غير موجود");
-  if(order.status==='out_for_delivery')return fail(res,409,"الطلب خرج للتوصيل. اعتمد التسليم قبل الحذف.");
+  if(order.status==='out_for_delivery'&&req.body?.expectedStatus!==order.status)
+   return fail(res,409,"الطلب خرج للتوصيل. حدّث الصفحة وأكّد حذفه من قائمة الأدمن.");
   if(req.body?.expectedStatus!==undefined&&req.body.expectedStatus!==order.status)
    return fail(res,409,"حالة الطلب اتغيرت، حدّث الصفحة");
 
