@@ -1,3 +1,4 @@
+import Product from './models/product.model.js';
 import express from "express";
 import cors from "cors";
 import helmet from "helmet";
@@ -86,6 +87,7 @@ if (process.env.VERCEL !== "1") {
     finalizing=true;
     try{
       if(mongoose.connection.readyState!==1)await connectDB();
+      await Product.updateOne({name:'مانجا كيت',maximumQuantity:{$exists:false}},{$set:{maximumQuantity:25,price:60,discount:40}});
       await finalizePurchaseDemand(yesterday);
       finalizedDay=yesterday;
     }catch(error){

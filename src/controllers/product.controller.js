@@ -45,7 +45,7 @@ const purchasableField = (value) => value === 'true' || value === true ? true : 
 const calculateDiscount = (price, salePrice) => 100 * (1 - salePrice / price);
 const invalidSalePrice = (reference, sale) => !Number.isFinite(sale) || sale <= 0 || sale > reference;
 
-const validateFields = async ({ price, discount, stock, category, minimumQuantity, stockMode }) => {
+const validateFields = async ({ price, discount, stock, category, minimumQuantity, maximumQuantity, stockMode }) => {
   if (price !== undefined && !(Number.isFinite(price) && price > 0)) {
     return "السعر لازم يكون رقم أكبر من صفر";
   }
@@ -64,8 +64,11 @@ const validateFields = async ({ price, discount, stock, category, minimumQuantit
   if (stockMode !== undefined && !['on_demand','stock'].includes(stockMode)) {
     return 'طريقة إدارة المخزون غير صحيحة';
   }
-  if (minimumQuantity !== undefined && (!Number.isInteger(minimumQuantity) || minimumQuantity < 1 || minimumQuantity > 10)) {
-    return "أقل كمية لازم تكون رقم صحيح من ١ إلى ١٠";
+  if (maximumQuantity !== undefined && (!Number.isInteger(maximumQuantity) || maximumQuantity < 1 || maximumQuantity > 99 || maximumQuantity < (minimumQuantity ?? 1))) {
+    return 'أقصى كمية لازم تكون من ١ إلى ٩٩ وما تقلش عن أقل كمية';
+  }
+  if (minimumQuantity !== undefined && (!Number.isInteger(minimumQuantity) || minimumQuantity < 1 || minimumQuantity > 99)) {
+    return "أقل كمية لازم تكون رقم صحيح من ١ إلى ٩٩";
   }
   if (category !== undefined && (typeof category !== "string" || (!CATEGORY_IDS.includes(category) && !(await Category.exists({slug:category,isActive:true}))))) {
     return "القسم غير صحيح";
@@ -99,6 +102,7 @@ export const createProduct = async (req, res) => {
     if (salePrice !== undefined && invalidSalePrice(price, salePrice)) return res.status(400).json({message:"سعر البيع لازم يكون أكبر من صفر ولا يتجاوز سعر قبل الخصم"});
     const discount = salePrice === undefined ? (parseNumber(req.body.discount) ?? 0) : calculateDiscount(price, salePrice);
     const minimumQuantity = parseNumber(req.body.minimumQuantity);
+    const maximumQuantity = parseNumber(req.body.maximumQuantity) ?? 20;
     const stock = parseNumber(req.body.stock) ?? 0;
     const stockMode = req.body.stockMode;
 
@@ -117,7 +121,7 @@ export const createProduct = async (req, res) => {
     // 2. القيم صحيحة
     const purchasePrice = parseNumber(req.body.purchasePrice);
     if (purchasePrice !== undefined && (!Number.isFinite(purchasePrice) || purchasePrice < 0)) return res.status(400).json({message:'Invalid purchase price'});
-    const invalid = await validateFields({ price, discount, stock, category, minimumQuantity, stockMode });
+    const invalid = await validateFields({ price, discount, stock, category, minimumQuantity, maximumQuantity, stockMode });
     if (invalid) {
       return res.status(400).json({ success: false, message: invalid });
     }
@@ -155,6 +159,7 @@ export const createProduct = async (req, res) => {
       stockMode,
       purchasePrice,
       minimumQuantity,
+      maximumQuantity,
       purchasable: purchasableField(req.body.purchasable),
       image: imageUpload?.secure_url ?? catalogPicture,
       detailImage: detailImageUrl,
@@ -239,6 +244,7 @@ export const getRecommendedProducts = async (req, res) => {
           stock: 1,
           stockMode: 1,
           minimumQuantity: 1,
+          maximumQuantity: 1,
           purchasable: 1,
           discount: { $ifNull: ["$discount", 0] },
           unit: 1,
@@ -318,6 +324,7 @@ export const updateProduct = async (req, res) => {
       stockMode: req.body.stockMode,
       purchasePrice: parseNumber(req.body.purchasePrice),
       minimumQuantity: parseNumber(req.body.minimumQuantity),
+      maximumQuantity: parseNumber(req.body.maximumQuantity),
       purchasable: purchasableField(req.body.purchasable),
     };
 
@@ -328,7 +335,7 @@ export const updateProduct = async (req, res) => {
       if (invalidSalePrice(referencePrice, salePrice)) return res.status(400).json({message:"سعر البيع لازم يكون أكبر من صفر ولا يتجاوز سعر قبل الخصم"});
       fields.discount = calculateDiscount(referencePrice, salePrice);
     }
-    const invalid = await validateFields(fields);
+    const invalid = await validateFields({...fields,minimumQuantity:fields.minimumQuantity??product.minimumQuantity,maximumQuantity:fields.maximumQuantity??product.maximumQuantity??20});
     if (invalid) {
       return res.status(400).json({ success: false, message: invalid });
     }

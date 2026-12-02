@@ -1,4 +1,4 @@
-import {CURRENT_STATUSES} from "../config/shop.js";
+import {CURRENT_STATUSES,ORDER_STATUSES} from "../config/shop.js";
 import {hasAdminPermission} from '../config/adminPermissions.js';
 import {attachGuestContacts} from '../utils/guestContact.js';
 import mongoose from 'mongoose';
@@ -31,8 +31,8 @@ export const listCourierOrders=async(req,res)=>{
  const localToday=today(),date=req.query.date??localToday;
  if(typeof date!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(date))return fail(res,400,"Invalid date");
  const filter={courier:req.user._id,deliveryDate:date};
- if(req.query.overdue==="true"){filter.deliveryDate={$lt:today()};filter.status={$in:["placed","preparing","out_for_delivery"]};}
- if(req.query.status!==undefined){if(!["placed","preparing","out_for_delivery","delivered","cancelled"].includes(req.query.status))return fail(res,400,"Invalid status");if(req.query.overdue==="true"&&["delivered","cancelled"].includes(req.query.status))return fail(res,400,"Invalid overdue status");filter.status=req.query.status;}
+ if(req.query.overdue==="true"){filter.deliveryDate={$lt:today()};filter.status={$in:CURRENT_STATUSES};}
+ if(req.query.status!==undefined){if(!ORDER_STATUSES.includes(req.query.status))return fail(res,400,"Invalid status");if(req.query.overdue==="true"&&["delivered","cancelled"].includes(req.query.status))return fail(res,400,"Invalid overdue status");filter.status=req.query.status;}
  if(req.query.history==='true'){delete filter.deliveryDate;filter.status='delivered';}
  else if(req.query.scope==='assigned'&&req.query.date===undefined&&req.query.status===undefined&&req.query.overdue!=='true'){
   delete filter.deliveryDate;
@@ -111,7 +111,7 @@ export async function removeCourier(req,res){
  const result=await mongoose.connection.transaction(async session=>{
   const courier=await User.findOneAndUpdate({_id:id,role:'delivery',archivedAt:null},{$set:{archivedAt:new Date(),disabled:true}},{session});
   if(!courier)return 'missing';
-  if(await Order.exists({courier:id,status:{$in:['placed','preparing','out_for_delivery']}}).session(session)){
+  if(await Order.exists({courier:id,status:{$in:CURRENT_STATUSES}}).session(session)){
    await User.updateOne({_id:id},{$set:{disabled:courier.disabled},$unset:{archivedAt:1}},{session});
    return 'assigned';
   }
@@ -121,4 +121,30 @@ export async function removeCourier(req,res){
  if(result==='assigned')return fail(res,409,'انقل طلبات المندوب الحالية لمندوب تاني الأول');
  await createSessionStore(getRedis()).revokeAll(id).catch(()=>{});
  return res.sendStatus(204);
+}
+
+export async function autoAssignOrders(req,res){
+ try{
+  const {date}=req.body??{};
+  if(date!==undefined&&!/^\d{4}-\d{2}-\d{2}$/.test(date))return fail(res,400,'تاريخ غير صحيح');
+  const count=await mongoose.connection.transaction(async session=>{
+   const couriers=await User.find({role:'delivery',archivedAt:null,disabled:{$ne:true}}).sort({_id:1}).select('_id').session(session).lean();
+   if(!couriers.length)return null;
+   const filter={archivedAt:null,courier:null,status:{$in:['placed','preparing','prepared']},...(date?{deliveryDate:date}:{})};
+   const orders=await Order.find(filter).sort({'delivery.city':1,'delivery.neighborhood':1,_id:1}).select('_id').session(session).lean();
+   if(!orders.length)return 0;
+   const changes=[];
+   let offset=0;
+   for(let i=0;i<couriers.length&&offset<orders.length;i++){
+    const size=Math.floor(orders.length/couriers.length)+(i<orders.length%couriers.length?1:0);
+    const courier=await User.findOneAndUpdate({_id:couriers[i]._id,role:'delivery',archivedAt:null,disabled:{$ne:true}},{$inc:{__v:1}},{session});
+    if(!courier)throw Error('Courier changed during dispatch');
+    for(const order of orders.slice(offset,offset+size))changes.push({updateOne:{filter:{...filter,_id:order._id},update:{$set:{courier:courier._id,assignedAt:new Date()}}}});
+    offset+=size;
+   }
+   return (await Order.bulkWrite(changes,{session})).modifiedCount;
+  });
+  if(count===null)return fail(res,409,'لا يوجد مناديب نشطون');
+  res.json({success:true,message:count?'تم توزيع '+count+' طلب':'لا توجد طلبات بانتظار التوزيع'});
+ }catch(error){serverError(res,error,'autoAssignOrders');}
 }

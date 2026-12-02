@@ -17,6 +17,8 @@ const rules=[
  ['PATCH',/^\/api\/admin\/guest-tracking-requests\/[^/]+$/,'tracking.edit'],
  ['GET',/^\/api\/orders$/,'orders.read','orders.update','orders.cancel','orders.delete','dispatch.read','dispatch.assign','dispatch.approve'],
  ['DELETE',/^\/api\/orders\/[^/]+$/,'orders.delete'],
+ ['PATCH',/^\/api\/orders\/dispatch\/auto$/,'dispatch.assign'],
+ ['PATCH',/^\/api\/orders\/bulk\/status$/,'orders.update'],
  ['PATCH',/^\/api\/orders\/[^/]+\/assign$/,'dispatch.assign'],
  ['PATCH',/^\/api\/orders\/[^/]+\/approve-delivery$/,'dispatch.approve'],
  ['GET',/^\/api\/orders\/couriers$/,'couriers.read','couriers.create','couriers.edit','couriers.delete','dispatch.read','dispatch.assign','dispatch.approve'],

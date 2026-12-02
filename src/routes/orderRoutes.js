@@ -1,6 +1,6 @@
 import {getCourierProfile,updateCourierProfile} from "../controllers/courierProfile.controller.js";
 import {authRateLimit} from "../middleware/authRateLimit.js";
-import {updateCourier,setCourierDisabled,removeCourier,createCourier,listCouriers,assignCourier,listCourierOrders,reportDelivered,approveDelivery} from "../controllers/delivery.controller.js";
+import {updateCourier,setCourierDisabled,removeCourier,createCourier,listCouriers,assignCourier,listCourierOrders,reportDelivered,approveDelivery,autoAssignOrders} from "../controllers/delivery.controller.js";
 import express from "express";
 import { protectRoute, adminRoute } from "../middleware/auth.middleware.js";
 import {
@@ -10,7 +10,7 @@ import {
   cancelOrder,
   getAllOrders,
   updateOrderStatus,
-  archiveOrder,
+  archiveOrder,bulkOrderStatus,
 } from "../controllers/order.controller.js";
 
 const router = express.Router();
@@ -28,6 +28,8 @@ router.delete("/couriers/:id",adminRoute,removeCourier);
 router.get("/courier/profile",courierOnly,getCourierProfile);
 router.patch("/courier/profile",courierOnly,authRateLimit("courier-profile",20),updateCourierProfile);
 router.get("/courier/my",courierOnly,listCourierOrders);
+router.patch("/dispatch/auto",adminRoute,autoAssignOrders);
+router.patch("/bulk/status",adminRoute,bulkOrderStatus);
 router.patch("/:id/assign",adminRoute,assignCourier);
 router.patch("/:id/report-delivered",courierOnly,reportDelivered);
 router.patch("/:id/approve-delivery",adminRoute,approveDelivery);

@@ -3,7 +3,7 @@ import Order from "../models/order.model.js";
 import Cart from "../models/cart.model.js";
 import Product from "../models/product.model.js";
 import { MAX_QTY, PRODUCT_LIMIT_MESSAGE } from "../config/shop.js";
-import { computeTotals, round2, unitPriceOf, quantityRuleError, usesStock } from "../utils/pricing.js";
+import { computeTotals, round2, unitPriceOf, quantityRuleError, usesStock, maximumQuantityOf } from "../utils/pricing.js";
 import { fail, isValidId, serverError } from "../utils/http.js";
 
 const getCartDoc = async (userId) =>
@@ -15,7 +15,7 @@ const buildCartResponse = async (cart, snapshot) => {
   const ids = cart.items.map((i) => i.product);
   if (!ids.length) return {items:[],count:0,subtotal:0,deliveryFee:0,total:0};
   const [products,existingOrder,settings] = snapshot ?? await Promise.all([
-    Product.find({ _id: { $in: ids }, isActive: { $ne: false }, purchasable: { $ne: false } }).select("name image unit category price discount stock stockMode minimumQuantity").lean(),
+    Product.find({ _id: { $in: ids }, isActive: { $ne: false }, purchasable: { $ne: false } }).select("name image unit category price discount stock stockMode minimumQuantity maximumQuantity").lean(),
     Order.exists({user:cart.user,status:{$ne:"cancelled"}}),
     getShopSettings(),
   ]);
@@ -42,6 +42,7 @@ const buildCartResponse = async (cart, snapshot) => {
       stock: p.stock ?? 0,
       stockMode: p.stockMode ?? 'on_demand',
       minimumQuantity: p.minimumQuantity,
+      maximumQuantity: maximumQuantityOf(p),
       quantity: i.quantity,
       lineTotal: round2(unitPrice * i.quantity),
     };
@@ -65,7 +66,7 @@ export const getCart = async (req, res) => {
       {$limit:1},
       {$project:{user:1,items:1}},
       {$lookup:{from:Product.collection.name,localField:"items.product",foreignField:"_id",
-        pipeline:[{$match:{isActive:{$ne:false},purchasable:{$ne:false}}},{$project:{name:1,image:1,unit:1,category:1,price:1,discount:1,stock:1,stockMode:1,minimumQuantity:1}}],as:"liveProducts"}},
+        pipeline:[{$match:{isActive:{$ne:false},purchasable:{$ne:false}}},{$project:{name:1,image:1,unit:1,category:1,price:1,discount:1,stock:1,stockMode:1,minimumQuantity:1,maximumQuantity:1}}],as:"liveProducts"}},
       {$lookup:{from:Order.collection.name,localField:"user",foreignField:"user",
         pipeline:[{$match:{status:{$ne:"cancelled"}}},{$limit:1},{$project:{_id:1}}],as:"previousOrders"}},
       {$lookup:{from:ShopSettings.collection.name,pipeline:[{$match:{_id:"shop"}},{$project:{deliveryFee:1,freeDeliveryThreshold:1,firstOrderFree:1}}],as:"pricingSettings"}}
@@ -190,7 +191,7 @@ export const mergeGuestCart = async (req,res) => {
    if(!product){adjustments.push({productId:id,reason:"unavailable"});continue;}
    const existing=cart.items.find(i=>String(i.product)===id);
    const desired=Math.max(existing?.quantity||0,quantity);
-   const available=Math.min(desired,usesStock(product)?product.stock:MAX_QTY,MAX_QTY);
+   const available=Math.min(desired,usesStock(product)?product.stock:MAX_QTY,maximumQuantityOf(product));
    const accepted=product.minimumQuantity?Math.floor(available):Math.floor(available*1000+1e-8)/1000;
    if(quantityRuleError(product,accepted)){adjustments.push({productId:id,reason:"quantity",quantity:existing?.quantity??0});continue;}
    if(accepted<desired)adjustments.push({productId:id,reason:"stock",quantity:accepted});

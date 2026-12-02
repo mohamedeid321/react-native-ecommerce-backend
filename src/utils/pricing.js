@@ -13,7 +13,11 @@ export const computeTotals = (items, {firstOrder=false,deliveryFee:fee=30,freeDe
   return { subtotal, deliveryFee, total: round2(subtotal + deliveryFee) };
 };
 
+export const maximumQuantityOf = product => product.maximumQuantity ?? 20;
+
 export function quantityRuleError(product, quantity) {
+  const maximum = maximumQuantityOf(product);
+  if (quantity > maximum) return `أقصى كمية من "${product.name}" هي ${maximum} كجم`;
   const minimum = product.minimumQuantity;
   if (minimum && (quantity < minimum || !Number.isInteger(quantity))) {
     return `اختار كمية بالكيلو الصحيح تبدأ من ${minimum} كجم من "${product.name}"`;

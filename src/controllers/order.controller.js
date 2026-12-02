@@ -1,3 +1,4 @@
+import {cairoDayStart,shiftDay,validDate} from '../utils/financeDates.js';
 import {hasAdminPermission} from '../config/adminPermissions.js';
 import GuestContact from '../models/guestContact.model.js';
 import {attachGuestContacts,guestContactExpiry,guestPhoneFingerprint} from '../utils/guestContact.js';
@@ -251,8 +252,8 @@ export async function listGuestOrdersByPhone(req,res){
 }
 
 function cannotCancelDispatched(res,status,order){
- if(!['out_for_delivery','delivered'].includes(status))return false;
- res.status(409).json({success:false,code:'ORDER_OUT_FOR_DELIVERY',order,message:'عفوًا، لم يتم إلغاء الطلب. الطلب خرج للتوصيل بالفعل.'});
+ if(!['prepared','out_for_delivery','delivered'].includes(status))return false;
+ res.status(409).json({success:false,code:status==='prepared'?'ORDER_PREPARED':'ORDER_OUT_FOR_DELIVERY',order,message:status==='prepared'?'عفوًا، لا يمكن إلغاء الطلب بعد اكتمال التجهيز.':'عفوًا، لم يتم إلغاء الطلب. الطلب خرج للتوصيل بالفعل.'});
  return true;
 }
 
@@ -355,13 +356,17 @@ export const cancelOrder = async (req, res) => {
 // scope=current (الافتراضي) | finished
 export const getAllOrders = async (req, res) => {
   try {
-    const {scope,status,date,overdue,courierId}=req.query;
+    const {scope,status,date,bookedDate,overdue,courierId}=req.query;
     if(scope!==undefined&&!["current","finished","all"].includes(scope))return fail(res,400,"Invalid scope");
     const statuses=scope==="finished"?FINISHED_STATUSES:scope==="all"?ORDER_STATUSES:CURRENT_STATUSES;
     const filter={archivedAt:null,status:{$in:statuses}};
     if(status!==undefined){if(!ORDER_STATUSES.includes(status))return fail(res,400,"Invalid status");filter.status=status;}
     if(date!==undefined){if(typeof date!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(date))return fail(res,400,"Invalid date");filter.deliveryDate=date;}
     if(courierId!==undefined){if(typeof courierId!=="string"||!isValidId(courierId))return fail(res,400,"Invalid courier");filter.courier=courierId;}
+    if(bookedDate!==undefined){
+      if(!validDate(bookedDate))return fail(res,400,'تاريخ الطلب غير صحيح');
+      filter.createdAt={$gte:cairoDayStart(bookedDate),$lt:cairoDayStart(shiftDay(bookedDate,1))};
+    }
     if(overdue==="true"){if(status!==undefined&&!CURRENT_STATUSES.includes(status))return fail(res,400,"Invalid overdue status");filter.status=status??{$in:CURRENT_STATUSES};filter.deliveryDate={$lt:new Intl.DateTimeFormat("en-CA",{timeZone:"Africa/Cairo",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date())};}
     const { skip, limit } = pageParams(req.query);
 
@@ -430,4 +435,22 @@ export async function archiveOrder(req,res){
   }).catch(()=>{});
   return res.json({success:true,message:"تم حذف الطلب من قائمة الأدمن"});
  }catch(error){serverError(res,error,"archiveOrder");}
+}
+
+export async function bulkOrderStatus(req,res){
+ try{
+  const {status,date,bookedDate}=req.body??{};
+  const previous=status==='prepared'?'preparing':status==='out_for_delivery'?'prepared':null;
+  if(!previous||(date!==undefined&&!validDate(date))||(bookedDate!==undefined&&!validDate(bookedDate)))return fail(res,400,'بيانات التحديث غير صحيحة');
+  const filter={archivedAt:null,status:previous};
+  if(date)filter.deliveryDate=date;
+  if(bookedDate)filter.createdAt={$gte:cairoDayStart(bookedDate),$lt:cairoDayStart(shiftDay(bookedDate,1))};
+  const rows=await Order.find(filter).select('user orderNumber').lean();
+  const at=new Date();
+  const result=await Order.updateMany({...filter,_id:{$in:rows.map(row=>row._id)}},{$set:{status},$push:{statusHistory:{status,at}}});
+  res.json({success:true,message:'تم تحديث '+result.modifiedCount+' طلب'});
+  const changed=await Order.find({_id:{$in:rows.map(row=>row._id)},statusHistory:{$elemMatch:{status,at}}}).select('user orderNumber').lean();
+  const message=CUSTOMER_STATUS_MESSAGES[status];
+  await Promise.allSettled(changed.filter(row=>row.user).map(row=>notifyUser(row.user,{title:message.title,body:message.body.replace('#{n}','#'+row.orderNumber),orderId:row._id})));
+ }catch(error){if(!res.headersSent)serverError(res,error,'bulkOrderStatus');}
 }

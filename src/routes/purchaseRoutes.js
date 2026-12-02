@@ -79,7 +79,7 @@ router.get("/",async(req,res)=>{
  if(requestedDate!==undefined&&!validDate(requestedDate))return fail(res,400,"Invalid date");
  const allCurrent=requestedDate===undefined&&req.query.scope==='current';
  const date=allCurrent?null:requestedDate??today();
- const orderFilter=allCurrent?{status:{$in:['placed','preparing','out_for_delivery']}}:{deliveryDate:date,status:{$ne:'cancelled'}};
+ const orderFilter=allCurrent?{status:{$in:['placed','preparing','prepared','out_for_delivery']}}:{deliveryDate:date,status:{$ne:'cancelled'}};
  const [demand,actual]=await Promise.all([
  Order.aggregate([{$match:orderFilter},{$unwind:"$items"},{$group:{_id:{$ifNull:["$items.product",{$concat:["unlinked:",{$ifNull:["$items.name",""]},":",{$ifNull:["$items.unit",""]}]}]},name:{$first:"$items.name"},unit:{$first:"$items.unit"},requiredQuantity:{$sum:"$items.quantity"}}}]),
  allCurrent?[]:Purchase.find({date}).lean()
