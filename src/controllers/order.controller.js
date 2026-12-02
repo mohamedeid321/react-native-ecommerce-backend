@@ -253,7 +253,7 @@ export async function listGuestOrdersByPhone(req,res){
 
 function cannotCancelDispatched(res,status,order){
  if(!['prepared','out_for_delivery','delivered'].includes(status))return false;
- res.status(409).json({success:false,code:status==='prepared'?'ORDER_PREPARED':'ORDER_OUT_FOR_DELIVERY',order,message:status==='prepared'?'عفوًا، لا يمكن إلغاء الطلب بعد اكتمال التجهيز.':'عفوًا، لم يتم إلغاء الطلب. الطلب خرج للتوصيل بالفعل.'});
+ res.status(409).json({success:false,code:status==='prepared'?'ORDER_PREPARED':'ORDER_OUT_FOR_DELIVERY',order,message:status==='prepared'?'عفوًا، لا يمكن إلغاء الطلب بعد اكتمال التعبئة.':'عفوًا، لم يتم إلغاء الطلب. الطلب خرج للتوصيل بالفعل.'});
  return true;
 }
 
