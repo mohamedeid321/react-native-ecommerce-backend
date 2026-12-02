@@ -380,7 +380,10 @@ export const getAllOrders = async (req, res) => {
     const couriers=courierIds.length?await User.find({_id:{$in:courierIds}}).select("username displayName").lean():[];
     const names=new Map(couriers.map(courier=>[String(courier._id),courier.displayName||courier.username]));
     const rows=orders.map(order=>({...order.toJSON(),courierName:names.get(String(order.courier))}));
-    res.json({ success: true, orders:rows, currentCount, finishedCount });
+    const forPrint=req.query.print==='1';
+    if(forPrint)res.set('Cache-Control','no-store');
+    const visibleRows=forPrint?await attachGuestContacts(rows):rows;
+    res.json({ success: true, orders:visibleRows, currentCount, finishedCount });
   } catch (error) {
     serverError(res, error, "getAllOrders");
   }
