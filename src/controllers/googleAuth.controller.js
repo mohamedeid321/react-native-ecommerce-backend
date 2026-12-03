@@ -6,8 +6,19 @@ import { createSessionStore } from "../lib/sessionStore.js";
 import { signAccessToken } from "../utils/sessionTokens.js";
 import { setAuthCookies } from "../utils/authCookies.js";
 
+function publicGoogleClientId() {
+  const id = process.env.GOOGLE_CLIENT_ID?.trim() ?? "";
+  return /^[0-9]+-[a-z0-9]+\.apps\.googleusercontent\.com$/i.test(id) ? id : null;
+}
+
+// Google Identity Services needs the public OAuth client ID, never a client secret.
+export function googleConfig(_req, res) {
+  res.set("Cache-Control", "no-store");
+  return res.json({clientId: publicGoogleClientId()});
+}
+
 export async function googleLogin(req,res) {
-  const clientId = process.env.GOOGLE_CLIENT_ID;
+  const clientId = publicGoogleClientId();
   if (!clientId) return res.status(503).json({message:"Google sign-in unavailable"});
   const credential = req.body?.credential;
   if (typeof credential !== "string" || credential.length > 12000) return res.status(400).json({message:"Invalid Google credential"});
@@ -37,12 +48,13 @@ export async function googleLogin(req,res) {
 export async function linkGoogle(req,res) {
   if (req.user.role !== "customer") return res.sendStatus(403);
   const {credential,password} = req.body || {};
-  if (!process.env.GOOGLE_CLIENT_ID) return res.sendStatus(503);
+  const clientId = publicGoogleClientId();
+  if (!clientId) return res.sendStatus(503);
   if (typeof credential !== "string" || credential.length > 12000 || typeof password !== "string" || Buffer.byteLength(password)>72) return res.sendStatus(400);
   const user = await User.findById(req.user.id).select("+googleSub");
   if (!user || user.disabled || !(await user.comparePassword(password))) return res.sendStatus(401);
   let p;
-  try { p = (await new OAuth2Client(process.env.GOOGLE_CLIENT_ID).verifyIdToken({idToken:credential,audience:process.env.GOOGLE_CLIENT_ID})).getPayload(); }
+  try { p = (await new OAuth2Client(clientId).verifyIdToken({idToken:credential,audience:clientId})).getPayload(); }
   catch { return res.sendStatus(401); }
   if (!p?.sub || p.email_verified !== true || p.email?.trim().toLowerCase() !== user.email.trim().toLowerCase()) return res.sendStatus(403);
   if (user.googleSub === p.sub) return res.sendStatus(204);

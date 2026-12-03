@@ -9,6 +9,7 @@ Use fetch credentials: "include" on requests. For mutations send X-Lotta-CSRF: 1
 |---|---|---|
 | POST | /auth/web/register | username, email, phone, password (12+ chars, <=72 bytes) |
 | POST | /auth/web/login | identifier (email or Egyptian phone), password, code for admin |
+| GET | /auth/web/google/config | Public Google OAuth client ID, or `null` when unavailable |
 | POST | /auth/web/google | credential (Google ID token) |
 | POST | /auth/web/google/link | credential, password; signed-in customer |
 | POST | /auth/web/complete-profile | phone; signed-in account without phone |
