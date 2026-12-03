@@ -53,6 +53,28 @@ test("catalog HTTP integration",{skip:!process.env.TEST_MONGO_URI||!process.env.
  const apple=await Product.create({name:"Apple",description:"Fresh",price:55,discount:10,purchasePrice:44,stock:2.5,category:"fruits",image:"https://example.com/apple.png"});
  const orange=await Product.create({name:"Orange",description:"Fresh",price:20,stock:10,category:"fruits",image:"https://example.com/orange.png"});
  const hidden=await Product.create({name:"Hidden",description:"Fresh",price:10,stock:5,category:"fruits",image:"https://example.com/hidden.png",isActive:false});
+ const reviewsPath="/products/"+apple.id+"/reviews";
+ const reviewBody={rating:5,comment:"Fresh fruit"};
+ assert.equal((await call(reviewsPath,"POST",reviewBody)).status,401);
+ assert.equal((await call(reviewsPath,"POST",reviewBody,adminCookie)).status,403);
+ assert.equal((await call(reviewsPath,"POST",{rating:4.5,comment:"Fresh"},customerCookie)).status,400);
+ assert.equal((await call(reviewsPath,"POST",{rating:5,comment:"   "},customerCookie)).status,400);
+ assert.equal((await call("/products/"+hidden.id+"/reviews")).status,404);
+ assert.equal((await call("/products/"+hidden.id+"/reviews","POST",reviewBody,customerCookie)).status,404);
+ const writes=await Promise.all([
+   call(reviewsPath,"POST",reviewBody,customerCookie),
+   call(reviewsPath,"POST",{rating:4,comment:"Good"},customerCookie),
+ ]);
+ assert.deepEqual(writes.map(response=>response.status),[200,200]);
+ const saved=await (await call(reviewsPath,"POST",reviewBody,customerCookie)).json();
+ const reviews=await (await call(reviewsPath)).json();
+ assert.equal(reviews.count,1);
+ assert.equal(reviews.average,5);
+ assert.equal(reviews.hasMore,false);
+ assert.deepEqual(reviews.reviews,[saved.review]);
+ assert.deepEqual(Object.keys(saved.review).sort(),["authorName","comment","id","rating","updatedAt"]);
+ assert.equal(saved.review.authorName,"Catalog");
+ assert.equal(saved.review.comment,"Fresh fruit");
  const list=await (await call("/products?sort=price_asc")).json();
  assert.equal(list.totalProducts,2);assert.equal(list.products[0]._id,orange.id||String(orange._id));
  const cachedList=await (await call("/products?sort=price_asc")).json();assert.deepEqual(cachedList,list);assert.ok(publicCache.stats().hits>=1);

@@ -1,5 +1,7 @@
 import express from "express";
 import multer from "multer";
+import { listProductReviews, saveProductReview } from "../controllers/productReview.controller.js";
+import { authRateLimit } from "../middleware/authRateLimit.js";
 import { protectRoute, adminRoute } from "../middleware/auth.middleware.js";
 import {
   createProduct,
@@ -40,6 +42,8 @@ router.get("/", getAllProducts);
 router.get("/search", searchProducts); // لازم قبل "/:id"
 router.get("/recommendations", getRecommendedProducts);
 router.get("/category/:category", getProductsByCategory);
+router.get("/:id/reviews", listProductReviews);
+router.post("/:id/reviews", protectRoute, authRateLimit("product-reviews", 30, 900), saveProductReview);
 router.get("/:id", getProductById); // لازم بعد الـ routes اللي فوقها
 
 // ---------- admin ----------
