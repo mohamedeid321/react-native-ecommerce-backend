@@ -1,7 +1,7 @@
 export const adminJobs=['مدير التشغيل','مشرف الطلبات','خدمة العملاء','منسّق التوصيل','مدير المخزون','مسؤول المشتريات','مدير المنتجات','مسؤول التسويق','محاسب'];
 export const adminPermissions=[
  'dashboard','orders.read','orders.update','orders.cancel','orders.delete','dispatch.read','dispatch.assign','dispatch.approve',
- 'couriers.read','couriers.create','couriers.edit','couriers.delete','products.read','products.create','products.edit','products.delete',
+ 'couriers.read','couriers.create','couriers.edit','couriers.delete','products.read','products.create','products.edit','products.delete','reviews.read','reviews.reply','reviews.delete',
  'stock.read','stock.edit','purchases.read','purchases.edit','finance.read','finance.edit','customers.read',
  'tracking.read','tracking.edit','offers.read','offers.edit','offers.delete','delivery.edit','settings.edit','notifications.read',
 ];
@@ -22,6 +22,9 @@ const rules=[
  ['PATCH',/^\/api\/orders\/[^/]+\/assign$/,'dispatch.assign'],
  ['PATCH',/^\/api\/orders\/[^/]+\/approve-delivery$/,'dispatch.approve'],
  ['GET',/^\/api\/orders\/couriers$/,'couriers.read','couriers.create','couriers.edit','couriers.delete','dispatch.read','dispatch.assign','dispatch.approve'],
+ ['GET',/^\/api\/products\/admin\/reviews$/,'reviews.read','reviews.reply','reviews.delete'],
+ ['PATCH',/^\/api\/products\/admin\/reviews\/[^/]+\/reply$/,'reviews.reply'],
+ ['DELETE',/^\/api\/products\/admin\/reviews\/[^/]+$/,'reviews.delete'],
  ['POST',/^\/api\/orders\/couriers$/,'couriers.create'],
  ['PATCH',/^\/api\/orders\/couriers\/[^/]+(?:\/disabled)?$/,'couriers.edit'],
  ['DELETE',/^\/api\/orders\/couriers\/[^/]+$/,'couriers.delete'],

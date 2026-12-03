@@ -31,7 +31,7 @@ Phone is normalized but not verified. Admin requires MFA-verified web session. C
 | GET | /products/recommendations | public recommendations |
 | GET | /products/category/:category | category slug |
 | GET | /products/:id | public product |
-| GET | /products/:id/reviews | Public. `page` starts at 1. Returns `reviews`, `count`, `average`, `hasMore`. Each review includes public `authorName` and optional `authorAvatar` (URL or `null`) |
+| GET | /products/:id/reviews | Public. `page` starts at 1. Returns `reviews`, `count`, `average`, `hasMore`. Each review includes public `authorName` and optional `authorAvatar` (URL or `null`) and `adminReply` when staff replied |
 | POST | /products/:id/reviews | Customer authentication required. `{rating, comment}` saves or replaces that customer’s review. Rating is an integer 1–5 and comment is 1–1000 characters. Returns `{review}` |
 | GET | /categories | active categories |
 | GET | /settings | deliveryFee, freeDeliveryThreshold, firstOrderFree, cutoffHour, acceptingOrders, deliveryAreas; nextDeliveryDate |
@@ -64,7 +64,16 @@ Phone is normalized but not verified. Admin requires MFA-verified web session. C
 
 Cart stores product IDs and quantities; merge takes maximum quantity to make retries safe. Checkout reads server prices, stock and delivery policy, requires phone for web and serviceable address, uses COD and Mongo transaction. Same key replays existing order; use a new key only for a new checkout. Closing store does not prevent retrieval of a previously placed idempotent order. Orders contain historical price snapshots.
 
+Public product collections include `averageRating` and `reviewCount` only for products with reviews.
+
 ## Admin catalog, settings, banners
+
+| Method | Path | Details |
+| --- | --- | --- |
+| GET | /products/admin/reviews | Page of product reviews. Requires one of `reviews.read`, `reviews.reply`, or `reviews.delete`. |
+| PATCH | /products/admin/reviews/:key/reply | `{reply}` publishes or edits the store reply. Requires `reviews.reply`. |
+| DELETE | /products/admin/reviews/:key | Deletes the review and removes it from the rating summary. Requires `reviews.delete`. |
+
 | Method | Route | Input |
 |---|---|---|
 | GET | /products/admin | page, limit, category, visibility; includes purchasePrice |

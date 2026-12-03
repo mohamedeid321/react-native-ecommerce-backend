@@ -1,3 +1,4 @@
+import { withRatingSummaries } from "../lib/productRatingSummary.js";
 import {publicCache} from "../lib/publicCache.js";
 import {createSingleFlight} from "../utils/singleFlight.js";
 import Product from "../models/product.model.js";
@@ -21,7 +22,7 @@ export const searchProducts = async (req, res) => {
     const limit = Math.min(Math.max(parseInt(req.query.limit) || 10, 1), 30);
 
     const key=JSON.stringify([query,filter.category??"all",page,limit]);
-    const products = await searchFlight(key,()=>publicCache.read("search",key,5000,async()=> (await Product.find(filter).sort({createdAt:-1}).skip((page-1)*limit).limit(limit)).map(p=>p.toJSON())));
+    const products = await searchFlight(key,()=>publicCache.read("search",key,5000,async()=>withRatingSummaries((await Product.find(filter).sort({createdAt:-1}).skip((page-1)*limit).limit(limit)).map(p=>p.toJSON()))));
 
     res.json({
       success: true,

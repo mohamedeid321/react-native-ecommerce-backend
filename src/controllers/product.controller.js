@@ -1,3 +1,4 @@
+import { withRatingSummaries } from "../lib/productRatingSummary.js";
 import {publicCache} from "../lib/publicCache.js";
 import {createSingleFlight} from "../utils/singleFlight.js";
 import Product, { CATEGORY_IDS } from "../models/product.model.js";
@@ -200,7 +201,7 @@ export const getAllProducts = async (req, res) => {
     const [products,totalProducts]=await listFlight(key,()=>publicCache.read("catalog",key,5000,async()=>{const [docs,total]=await Promise.all([
       Product.find(filter).sort(sort==="price_asc"?{price:1,_id:1}:sort==="price_desc"?{price:-1,_id:1}:{createdAt:-1,_id:-1}).skip(skip).limit(limit),
       Product.countDocuments(filter),
-    ]);return [docs.map(p=>p.toJSON()),total];}));
+    ]);return [await withRatingSummaries(docs.map(p=>p.toJSON())),total];}));
 
     return res.status(200).json({
       success: true,
@@ -222,7 +223,7 @@ export const getProductsByCategory = async (req, res) => {
   const { category } = req.params;
   try {
     const products = await Product.find({ category, isActive: { $ne: false } });
-    res.json({ products });
+    res.json({ products: await withRatingSummaries(products.map(product => product.toJSON())) });
   } catch (error) {
     console.log("Error in getProductsByCategory controller", error.message);
     res.status(500).json({ message: "Server error" });
@@ -269,7 +270,7 @@ export const getRecommendedProducts = async (req, res) => {
       },
     ]);
 
-    res.json(products);
+    res.json(await withRatingSummaries(products));
   } catch (error) {
     console.log("Error in getRecommendedProducts controller", error.message);
     res.status(500).json({ message: "Server error" });

@@ -1,6 +1,9 @@
 import express from "express";
 import multer from "multer";
-import { listProductReviews, saveProductReview } from "../controllers/productReview.controller.js";
+import {
+  listProductReviews, saveProductReview, listAdminProductReviews,
+  replyToProductReview, deleteProductReview,
+} from "../controllers/productReview.controller.js";
 import { authRateLimit } from "../middleware/authRateLimit.js";
 import { protectRoute, adminRoute } from "../middleware/auth.middleware.js";
 import {
@@ -17,6 +20,9 @@ import { searchProducts } from "../controllers/search.controller.js";
 
 import { listAdminProducts, setProductVisibility } from "../controllers/catalogAdmin.controller.js";
 const router = express.Router();
+router.get("/admin/reviews", protectRoute, adminRoute, listAdminProductReviews);
+router.patch("/admin/reviews/:key/reply", protectRoute, adminRoute, replyToProductReview);
+router.delete("/admin/reviews/:key", protectRoute, adminRoute, deleteProductReview);
 router.get("/admin", protectRoute, adminRoute, listAdminProducts);
 router.patch("/:id/visibility", protectRoute, adminRoute, setProductVisibility);
 

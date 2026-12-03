@@ -1,3 +1,4 @@
+import { withRatingSummaries } from "../lib/productRatingSummary.js";
 import Wishlist from "../models/wishlist.model.js";
 import Product from "../models/product.model.js";
 import { fail, isValidId, serverError } from "../utils/http.js";
@@ -11,7 +12,7 @@ const buildResponse = async (doc) => {
   const found = ids.length ? await Product.find({ _id: { $in: ids }, isActive: { $ne: false } }) : [];
   const byId = new Map(found.map((p) => [String(p._id), p]));
   const products = ids.filter((id) => byId.has(id)).map((id) => byId.get(id));
-  return { ids: products.map((p) => String(p._id)), products };
+  return { ids: products.map(p => String(p._id)), products: await withRatingSummaries(products.map(p => p.toJSON())) };
 };
 
 export const getWishlist = async (req, res) => {
