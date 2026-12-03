@@ -1,16 +1,47 @@
 import mongoose from "mongoose";
 import { createHash } from "node:crypto";
 import Product from "../models/product.model.js";
+import User from "../models/user.model.js";
 import ProductReview from "../models/productReview.model.js";
 
 const PAGE_SIZE = 10;
-const publicFields = "_id authorName rating comment updatedAt";
+const publicFields = "_id rating comment updatedAt";
+const authorFields = "displayName username profileImage";
 
-function publicReview({ _id, authorName, rating, comment, updatedAt }) {
+function publicAuthorName(author) {
+  for (const value of [author?.displayName, author?.username?.trim().split(/\s+/)[0]]) {
+    const name = typeof value === "string" ? value.trim() : "";
+    if (name && !name.includes("@") && !/^google[-_ ]?[a-f0-9]{8,}$/i.test(name)) {
+      return name.slice(0, 60);
+    }
+  }
+  return "ضيف";
+}
+
+function publicAuthorAvatar(author) {
+  if (!author?.profileImage) return null;
+  try {
+    const url = new URL(author.profileImage);
+    if (url.protocol !== "https:" || url.username || url.password || url.port) return null;
+    const uploadedPhoto = url.hostname === "res.cloudinary.com" && url.pathname.includes("/image/upload/");
+    const generatedAvatar = url.hostname === "api.dicebear.com" && url.pathname === "/9.x/shapes/svg";
+    return uploadedPhoto || generatedAvatar ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
+function publicReview({ _id, rating, comment, updatedAt }, author) {
   return {
     id: createHash("sha256").update(_id).digest("hex"),
-    authorName, rating, comment, updatedAt,
+    authorName: publicAuthorName(author),
+    authorAvatar: publicAuthorAvatar(author),
+    rating, comment, updatedAt,
   };
+}
+
+function reviewAuthorId(review) {
+  return /^[a-f0-9]{24}:[a-f0-9]{24}$/i.test(review._id) ? review._id.slice(25) : null;
 }
 
 async function activeProduct(id) {
@@ -34,10 +65,15 @@ export async function listProductReviews(req, res, next) {
         { $group: { _id: null, count: { $sum: 1 }, average: { $avg: "$rating" } } },
       ]),
     ]);
+    const authorIds = [...new Set(reviews.map(reviewAuthorId).filter(Boolean))];
+    const authors = authorIds.length ? await User.find({
+      _id: { $in: authorIds }, role: "customer", disabled: { $ne: true }, archivedAt: null,
+    }).select(authorFields).lean() : [];
+    const byId = new Map(authors.map(author => [String(author._id), author]));
     const count = summary?.count ?? 0;
     res.set("Cache-Control", "no-store");
     return res.json({
-      reviews: reviews.map(publicReview),
+      reviews: reviews.map(review => publicReview(review, byId.get(reviewAuthorId(review)))),
       count,
       average: summary?.average ?? 0,
       hasMore: page < 1000 && page * PAGE_SIZE < count,
@@ -58,7 +94,7 @@ export async function saveProductReview(req, res, next) {
     if (!(await activeProduct(req.params.id))) return res.status(404).json({ message: "المنتج غير متاح." });
     const product = new mongoose.Types.ObjectId(req.params.id);
     const key = { _id: product.toHexString() + ":" + req.user._id };
-    const authorName = String(req.user.username ?? req.user.name ?? "").trim().split(/\s+/)[0].slice(0, 60) || "عميل لقطة";
+    const authorName = publicAuthorName(req.user);
     const change = { $set: { product, authorName, rating, comment: cleanComment } };
     const options = { new: true, runValidators: true };
     let review;
@@ -68,7 +104,7 @@ export async function saveProductReview(req, res, next) {
       if (error.code !== 11000) throw error;
       review = await ProductReview.findOneAndUpdate(key, change, options);
     }
-    return res.json({ review: publicReview(review) });
+    return res.json({ review: publicReview(review, req.user) });
   } catch (error) {
     return next(error);
   }

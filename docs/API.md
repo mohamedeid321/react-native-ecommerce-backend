@@ -31,7 +31,7 @@ Phone is normalized but not verified. Admin requires MFA-verified web session. C
 | GET | /products/recommendations | public recommendations |
 | GET | /products/category/:category | category slug |
 | GET | /products/:id | public product |
-| GET | /products/:id/reviews | Public. `page` starts at 1. Returns `reviews`, `count`, `average`, `hasMore` |
+| GET | /products/:id/reviews | Public. `page` starts at 1. Returns `reviews`, `count`, `average`, `hasMore`. Each review includes public `authorName` and optional `authorAvatar` (URL or `null`) |
 | POST | /products/:id/reviews | Customer authentication required. `{rating, comment}` saves or replaces that customer’s review. Rating is an integer 1–5 and comment is 1–1000 characters. Returns `{review}` |
 | GET | /categories | active categories |
 | GET | /settings | deliveryFee, freeDeliveryThreshold, firstOrderFree, cutoffHour, acceptingOrders, deliveryAreas; nextDeliveryDate |
