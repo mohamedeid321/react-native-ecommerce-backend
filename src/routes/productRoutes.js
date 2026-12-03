@@ -2,7 +2,7 @@ import express from "express";
 import multer from "multer";
 import {
   listProductReviews, saveProductReview, listAdminProductReviews,
-  replyToProductReview, deleteProductReview,
+  replyToProductReview, deleteProductReview, validateGuestReview, saveGuestProductReview,
 } from "../controllers/productReview.controller.js";
 import { authRateLimit } from "../middleware/authRateLimit.js";
 import { protectRoute, adminRoute } from "../middleware/auth.middleware.js";
@@ -49,6 +49,13 @@ router.get("/search", searchProducts); // لازم قبل "/:id"
 router.get("/recommendations", getRecommendedProducts);
 router.get("/category/:category", getProductsByCategory);
 router.get("/:id/reviews", listProductReviews);
+router.post("/:id/reviews/guest",
+  authRateLimit("guest-review-ip", 60),
+  validateGuestReview,
+  authRateLimit("guest-review-order", 30, 900, req => req.guestReview.orderNumber),
+  authRateLimit("guest-review-phone", 60, 900, req => req.guestReview.fingerprint),
+  saveGuestProductReview
+);
 router.post("/:id/reviews", protectRoute, authRateLimit("product-reviews", 30, 900), saveProductReview);
 router.get("/:id", getProductById); // لازم بعد الـ routes اللي فوقها
 

@@ -33,6 +33,7 @@ Phone is normalized but not verified. Admin requires MFA-verified web session. C
 | GET | /products/:id | public product |
 | GET | /products/:id/reviews | Public. `page` starts at 1. Returns `reviews`, `count`, `average`, `hasMore`. Each review includes public `authorName` and optional `authorAvatar` (URL or `null`) and `adminReply` when staff replied |
 | POST | /products/:id/reviews | Customer authentication required. `{rating, comment}` saves or replaces that customer’s review. Rating is an integer 1–5 and comment is 1–1000 characters. Returns `{review}` |
+| POST | /products/:id/reviews/guest | `{phone, orderNumber, rating, comment}`. A matching noncancelled guest order must contain this product. `orderNumber` is a string such as `LT-100123` or `100123`. Returns `{review}` and keeps one review per product and verified guest phone. |
 | GET | /categories | active categories |
 | GET | /settings | deliveryFee, freeDeliveryThreshold, firstOrderFree, cutoffHour, acceptingOrders, deliveryAreas; nextDeliveryDate |
 | GET | /banners | active scheduled banners |

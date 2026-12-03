@@ -19,6 +19,7 @@ import {cairoDate} from "../src/utils/financeDates.js";
 import purchaseRoutes from "../src/routes/purchaseRoutes.js";
 import Purchase from "../src/models/purchase.model.js";
 import Order from "../src/models/order.model.js";
+import {guestPhoneFingerprint} from "../src/utils/guestContact.js";
 import Cart from "../src/models/cart.model.js";
 import DeliveryInfo from "../src/models/deliveryInfo.model.js";
 import {CITIES} from "../src/config/shop.js";
@@ -106,6 +107,36 @@ test("catalog HTTP integration",{skip:!process.env.TEST_MONGO_URI||!process.env.
  assert.equal((await (await call(reviewsPath)).json()).count,0);
  const cleared=(await (await call("/products?sort=price_asc")).json()).products.find(p=>p._id===apple.id);
  assert.equal("reviewCount" in cleared,false);
+ {
+  const phone="01098765432";
+  const order=await Order.create({
+   orderNumber:991234,source:"guest",guestPhoneHash:guestPhoneFingerprint(phone),status:"delivered",
+   items:[{product:apple._id,name:apple.name,quantity:2,unitPrice:10,lineTotal:20}],
+   subtotal:20,deliveryFee:0,total:20,
+  });
+  const endpoint=reviewsPath+"/guest";
+  const payload={phone:"+20 1098765432",orderNumber:"#LT-٩٩١٢٣٤",rating:3,comment:"Guest review"};
+  assert.equal((await call(endpoint,"POST",{...payload,orderNumber:"bad"})).status,400);
+  assert.equal((await call(endpoint,"POST",{...payload,phone:"01198765432"})).status,404);
+  assert.equal((await call("/products/"+orange.id+"/reviews/guest","POST",payload)).status,404);
+
+  const first=await (await call(endpoint,"POST",payload)).json();
+  assert.equal(first.review.authorName,"ضيف");
+  assert.equal(first.review.authorAvatar,null);
+  assert.equal("phone" in first.review,false);
+  const updated=await (await call(endpoint,"POST",{...payload,rating:4})).json();
+  assert.equal(updated.review.id,first.review.id);
+  const publicList=await (await call(reviewsPath)).json();
+  assert.equal(publicList.count,1);
+  assert.equal(publicList.average,4);
+  await Order.updateOne({_id:order._id},{$set:{status:"cancelled"}});
+  assert.equal((await call(endpoint,"POST",payload)).status,404);
+  const adminList=await (await call(moderationPath,"GET",undefined,adminCookie)).json();
+  const row=adminList.reviews.find(review=>review.id===first.review.id);
+  assert.equal((await call(moderationPath+"/"+encodeURIComponent(row.moderationKey),"DELETE",undefined,adminCookie)).status,200);
+  await Order.deleteOne({_id:order._id});
+ }
+
  const list=await (await call("/products?sort=price_asc")).json();
  assert.equal(list.totalProducts,2);assert.equal(list.products[0]._id,orange.id||String(orange._id));
  const cachedList=await (await call("/products?sort=price_asc")).json();assert.deepEqual(cachedList,list);assert.ok(publicCache.stats().hits>=1);

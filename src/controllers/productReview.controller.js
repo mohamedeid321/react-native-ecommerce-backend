@@ -1,6 +1,9 @@
 import mongoose from "mongoose";
 import { createHash } from "node:crypto";
 import Product from "../models/product.model.js";
+import Order from "../models/order.model.js";
+import { checkoutPhone } from "../utils/checkoutAddress.js";
+import { guestPhoneFingerprint } from "../utils/guestContact.js";
 import User from "../models/user.model.js";
 import { publicCache } from "../lib/publicCache.js";
 import ProductReview from "../models/productReview.model.js";
@@ -89,29 +92,79 @@ export async function listProductReviews(req, res, next) {
   }
 }
 
+function validatedReview(body) {
+  const { rating, comment } = body ?? {};
+  const cleanComment = typeof comment === "string" ? comment.trim() : "";
+  if (!Number.isInteger(rating) || rating < 1 || rating > 5 || !cleanComment || cleanComment.length > 1000) return null;
+  return { rating, comment: cleanComment };
+}
+
+const reviewValidationMessage = "اختار من نجمة إلى 5 نجوم، واكتب تعليقًا من 1 إلى 1000 حرف.";
+
+async function writeProductReview(product, key, fields, author) {
+  const filter = { _id: key };
+  const change = { $set: { product, authorName: publicAuthorName(author), ...fields } };
+  const options = { new: true, runValidators: true };
+  let review;
+  try {
+    review = await ProductReview.findOneAndUpdate(filter, change, { ...options, upsert: true });
+  } catch (error) {
+    if (error.code !== 11000) throw error;
+    review = await ProductReview.findOneAndUpdate(filter, change, options);
+  }
+  await publicCache.invalidate("catalog", "search");
+  return publicReview(review, author);
+}
+
 export async function saveProductReview(req, res, next) {
   if (req.user.role !== "customer") return res.status(403).json({ message: "إضافة تقييم متاحة لحسابات العملاء فقط." });
-  const { rating, comment } = req.body ?? {};
-  const cleanComment = typeof comment === "string" ? comment.trim() : "";
-  if (!Number.isInteger(rating) || rating < 1 || rating > 5 || !cleanComment || cleanComment.length > 1000) {
-    return res.status(400).json({ message: "اختار من نجمة إلى 5 نجوم، واكتب تعليقًا من 1 إلى 1000 حرف." });
-  }
+  const fields = validatedReview(req.body);
+  if (!fields) return res.status(400).json({ message: reviewValidationMessage });
   try {
     if (!(await activeProduct(req.params.id))) return res.status(404).json({ message: "المنتج غير متاح." });
     const product = new mongoose.Types.ObjectId(req.params.id);
-    const key = { _id: product.toHexString() + ":" + req.user._id };
-    const authorName = publicAuthorName(req.user);
-    const change = { $set: { product, authorName, rating, comment: cleanComment } };
-    const options = { new: true, runValidators: true };
-    let review;
-    try {
-      review = await ProductReview.findOneAndUpdate(key, change, { ...options, upsert: true });
-    } catch (error) {
-      if (error.code !== 11000) throw error;
-      review = await ProductReview.findOneAndUpdate(key, change, options);
-    }
-    await publicCache.invalidate("catalog", "search");
-    return res.json({ review: publicReview(review, req.user) });
+    const review = await writeProductReview(product, product.toHexString() + ":" + req.user._id, fields, req.user);
+    return res.json({ review });
+  } catch (error) {
+    return next(error);
+  }
+}
+
+export function validateGuestReview(req, res, next) {
+  const { phone, orderNumber } = req.body ?? {};
+  const normalizedPhone = typeof phone === "string" && phone.length <= 32 ? checkoutPhone(phone) : "";
+  const reference = typeof orderNumber === "string" && orderNumber.length <= 32
+    ? orderNumber.trim().replace(/[٠-٩۰-۹]/g, d => String(d.charCodeAt(0) - (d <= "٩" ? 1632 : 1776)))
+    : "";
+  const match = /^(?:#?LT-)?([0-9]{1,15})$/i.exec(reference);
+  if (!/^01[0125]\d{8}$/.test(normalizedPhone) || !match || Number(match[1]) < 1) {
+    return res.status(400).json({ message: "اكتب رقم الموبايل المسجّل على الطلب ورقم الطلب من الفاتورة." });
+  }
+  const fields = validatedReview(req.body);
+  if (!fields) return res.status(400).json({ message: reviewValidationMessage });
+  if (!process.env.JWT_ACCESS_SECRET) return res.status(503).json({ message: "تقييم الضيوف غير متاح مؤقتًا." });
+  req.guestReview = { orderNumber: Number(match[1]), fingerprint: guestPhoneFingerprint(normalizedPhone), fields };
+  return next();
+}
+
+export async function saveGuestProductReview(req, res, next) {
+  const { orderNumber, fingerprint, fields } = req.guestReview;
+  res.set("Cache-Control", "no-store");
+  try {
+    const id = req.params.id;
+    if (!(await activeProduct(id))) return res.status(404).json({ message: "المنتج غير متاح." });
+    const product = new mongoose.Types.ObjectId(id);
+    const eligible = await Order.exists({
+      orderNumber, source: "guest", guestPhoneHash: fingerprint, archivedAt: null,
+      status: { $ne: "cancelled" }, "items.product": product,
+    });
+    if (!eligible) return res.status(404).json({ message: "مقدرناش نطابق الطلب. راجع رقم الموبايل ورقم الطلب واتأكد إن المنتج موجود في الفاتورة." });
+
+    // One review per product and verified guest phone, without storing a raw phone or order reference.
+    const productKey = product.toHexString();
+    const guestKey = createHash("sha256").update("lotta:review-guest:v1:" + productKey + ":" + fingerprint).digest("hex");
+    const review = await writeProductReview(product, productKey + ":guest:" + guestKey, fields);
+    return res.json({ review });
   } catch (error) {
     return next(error);
   }
@@ -150,7 +203,7 @@ export async function listAdminProductReviews(req, res, next) {
 }
 
 function moderationFilter(key) {
-  return /^[a-f0-9]{24}:[a-f0-9]{24}$/i.test(key)
+  return /^[a-f0-9]{24}:(?:[a-f0-9]{24}|guest:[a-f0-9]{64})$/i.test(key)
     ? { _id: key } : null;
 }
 
