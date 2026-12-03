@@ -6,8 +6,11 @@ import { createSessionStore } from "../lib/sessionStore.js";
 import { signAccessToken } from "../utils/sessionTokens.js";
 import { setAuthCookies } from "../utils/authCookies.js";
 
+// Public OAuth client ID for the Lotta storefront. Deployments can override it.
+const storefrontGoogleClientId = "349852643881-8pq53hipggv73fnndg9eot6el4ko6p5m.apps.googleusercontent.com";
+
 function publicGoogleClientId() {
-  const id = process.env.GOOGLE_CLIENT_ID?.trim() ?? "";
+  const id = process.env.GOOGLE_CLIENT_ID?.trim() || storefrontGoogleClientId;
   return /^[0-9]+-[a-z0-9]+\.apps\.googleusercontent\.com$/i.test(id) ? id : null;
 }
 
