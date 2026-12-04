@@ -38,6 +38,7 @@ const orderSchema = new mongoose.Schema(
     approvedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
     checkoutKey: { type: String, maxlength: 128, select: false },
     deliverySlot: {type:Number,enum:[16,17,18,19,20,21]},
+    deliveryWindow: {type:new mongoose.Schema({startMinute:{type:Number,required:true},endMinute:{type:Number,required:true}},{_id:false})},
     deliveryDate: { type: String, match: /^\d{4}-\d{2}-\d{2}$/, index: true },
     paymentMethod: { type: String, enum: ["cod"], default: "cod" },
     paymentStatus: { type: String, enum: ["pending", "paid"], default: "pending" },

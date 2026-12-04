@@ -5,11 +5,11 @@ import {CITIES,MAX_NEIGHBORHOOD} from "../config/shop.js";
 import {protectRoute,adminRoute} from "../middleware/auth.middleware.js";
 import {fail,serverError} from "../utils/http.js";
 import {round2} from "../utils/pricing.js";
-import {scheduledDeliveryDate} from "../utils/deliverySchedule.js";
+import {scheduledDeliveryDate,splitDeliveryWindows,validDeliverySchedule} from "../utils/deliverySchedule.js";
 const router=express.Router();
 const publicFlight=createSingleFlight();
 router.get("/",async(req,res)=>{
- try{const settings=await publicFlight("settings",()=>getShopSettings());res.set("Cache-Control","no-store");res.json({success:true,settings,nextDeliveryDate:scheduledDeliveryDate(new Date(),settings.cutoffHour)});}catch(e){serverError(res,e,"getShopSettings");}
+ try{const settings=await publicFlight("settings",()=>getShopSettings());res.set("Cache-Control","no-store");res.json({success:true,settings,deliveryWindows:splitDeliveryWindows(settings.deliverySchedule),nextWindowDeliveryDate:scheduledDeliveryDate(new Date(),24),nextDeliveryDate:scheduledDeliveryDate(new Date(),settings.cutoffHour)});}catch(e){serverError(res,e,"getShopSettings");}
 });
 router.patch("/",protectRoute,adminRoute,async(req,res)=>{
  try{
@@ -23,6 +23,8 @@ router.patch("/",protectRoute,adminRoute,async(req,res)=>{
  if(typeof value!=="boolean")return fail(res,400,"Invalid boolean setting");
  }else if(key==="cutoffHour"){
  if(!Number.isInteger(value)||value<0||value>23)return fail(res,400,"Invalid cutoff hour");
+ }else if(key==="deliverySchedule"){
+ if(!validDeliverySchedule(value))return fail(res,400,"اختار بداية ونهاية صحيحتين وعدد فترات مناسب.");
  }else if(key==="deliveryAreas"){
  if(!Array.isArray(value)||value.length>CITIES.length)return fail(res,400,"Invalid delivery areas");
  const seen=new Set();

@@ -35,7 +35,7 @@ Phone is normalized but not verified. Admin requires MFA-verified web session. C
 | POST | /products/:id/reviews | Customer authentication required. `{rating, comment}` saves or replaces that customer’s review. Rating is an integer 1–5 and comment is 1–1000 characters. Returns `{review}` |
 | POST | /products/:id/reviews/guest | `{phone, orderNumber, rating, comment}`. A matching noncancelled guest order must contain this product. `orderNumber` is a string such as `LT-100123` or `100123`. Returns `{review}` and keeps one review per product and verified guest phone. |
 | GET | /categories | active categories |
-| GET | /settings | deliveryFee, freeDeliveryThreshold, firstOrderFree, cutoffHour, acceptingOrders, deliveryAreas; nextDeliveryDate |
+| GET | /settings | deliveryFee, freeDeliveryThreshold, firstOrderFree, cutoffHour, acceptingOrders, deliveryAreas, deliverySchedule; deliveryWindows, nextDeliveryDate |
 | GET | /banners | active scheduled banners |
 | GET | /health/live | process liveness |
 | GET | /health/ready | Mongo/Redis readiness |
@@ -85,7 +85,7 @@ Public product collections include `averageRating` and `reviewCount` only for pr
 | DELETE | /products/:id | soft hide |
 | GET | /categories/admin | includes hidden |
 | PUT | /categories/:slug | name, isActive, sortOrder |
-| PATCH | /settings | partial deliveryFee, freeDeliveryThreshold, firstOrderFree, cutoffHour, acceptingOrders, deliveryAreas [{city, neighborhoods:[number]}] |
+| PATCH | /settings | partial deliveryFee, freeDeliveryThreshold, firstOrderFree, cutoffHour, acceptingOrders, deliveryAreas [{city, neighborhoods:[number]}], deliverySchedule {startMinute,endMinute,periods} |
 | GET | /banners/admin | page |
 | POST | /banners | multipart title, alt, image, subtitle?, targetType?, targetValue?, sortOrder?, isActive?, startsAt?, endsAt? |
 | PATCH | /banners/:id | partial metadata JSON |
@@ -131,3 +131,5 @@ Inventory types: opening, adjustment_in, adjustment_out, waste. Product.stock is
 
 ## Error handling
 400 invalid input; 401 unauthenticated/expired; 403 authorization/CSRF; 404 not found; 409 conflict/insufficient stock; 413 too-large JSON; 429 rate limit; 503 service unavailable. Most responses use success/message, some legacy routes have different shapes. Do not expose server internals or private purchase costs in client UI.
+
+Web checkout accepts `deliveryWindow: {startMinute,endMinute}` from `GET /settings` for next-day delivery in Cairo. A quote and its confirmation must use the same window. The order keeps its original window when settings change. Legacy `deliverySlot` still works for older clients.

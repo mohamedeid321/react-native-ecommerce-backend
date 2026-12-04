@@ -11,7 +11,7 @@ import {publicCache} from '../lib/publicCache.js';
 import {getShopSettings,servesAddress} from "../models/shopSettings.model.js";
 import mongoose from "mongoose";
 import {checkoutGate} from "../utils/checkoutGate.js";
-import { scheduledDeliveryDate } from "../utils/deliverySchedule.js";
+import { scheduledDeliveryDate, findDeliveryWindow } from "../utils/deliverySchedule.js";
 import Cart from "../models/cart.model.js";
 import Product from "../models/product.model.js";
 import DeliveryInfo from "../models/deliveryInfo.model.js";
@@ -48,7 +48,7 @@ const trackingCode=(order,key=order.checkoutKey)=>{
  const digest=createHmac('sha256',process.env.JWT_ACCESS_SECRET).update('lotta:guest-code:v1:'+order.orderNumber+':'+key).digest();
  return String((digest.readUInt32BE(0)+(order.trackingCodeOffset||0))%10000).padStart(4,'0');
 };
-const receipt=(order,key)=>({orderNumber:order.orderNumber,total:order.total,deliveryFee:order.deliveryFee,deliveryDate:order.deliveryDate,deliverySlot:order.deliverySlot,source:order.source,requiresPhoneConfirmation:order.requiresPhoneConfirmation,trackingCode:trackingCode(order,key)});
+const receipt=(order,key)=>({orderNumber:order.orderNumber,total:order.total,deliveryFee:order.deliveryFee,deliveryDate:order.deliveryDate,deliverySlot:order.deliverySlot,deliveryWindow:order.deliveryWindow,source:order.source,requiresPhoneConfirmation:order.requiresPhoneConfirmation,trackingCode:trackingCode(order,key)});
 
 function guestLines(lines){
  if(!Array.isArray(lines)||!lines.length||lines.length>50)throw Error('راجع المنتجات الموجودة في السلة');
@@ -81,6 +81,8 @@ function checkout({guest=false,quote=false}={}){
     if(existing)return reply(existing,200);
    }
    const deliverySlot=req.body?.deliverySlot;
+   const requestedWindow=req.body?.deliveryWindow;
+   if(deliverySlot!==undefined&&requestedWindow!==undefined)return fail(res,400,'اختار فترة توصيل واحدة');
    if(deliverySlot!==undefined&&!([16,17,18,19].includes(deliverySlot)))return fail(res,400,'اختار فترة توصيل صحيحة');
    let lines,info,name;
    if(guest){
@@ -160,10 +162,12 @@ function checkout({guest=false,quote=false}={}){
     const totals=computeTotals(items,{...settings,firstOrder});
     const requiresPhoneConfirmation=totals.subtotal>=700;
     const initialStatus=requiresPhoneConfirmation?'placed':'preparing';
-    const deliveryDate=scheduledDeliveryDate(new Date(),deliverySlot===undefined?settings.cutoffHour:24);
+    const deliveryWindow=requestedWindow===undefined?undefined:findDeliveryWindow(settings.deliverySchedule,requestedWindow);
+    if(requestedWindow!==undefined&&!deliveryWindow)reject(409,'مواعيد التوصيل اتحدّثت. اختار فترة من المواعيد الجديدة.');
+    const deliveryDate=scheduledDeliveryDate(new Date(),deliverySlot===undefined&&!deliveryWindow?settings.cutoffHour:24);
     const pricedItems=items.map(({product,quantity,unitPrice})=>[String(product),quantity,unitPrice]);
-    const quoteKey=createHash('sha256').update(JSON.stringify(deliverySlot===undefined?[pricedItems,totals,deliveryDate]:[pricedItems,totals,deliveryDate,deliverySlot])).digest('hex');
-    if(quote){preview={items,...totals,deliveryDate,deliverySlot,quoteKey,requiresPhoneConfirmation};return}
+    const quoteKey=createHash('sha256').update(JSON.stringify(deliveryWindow?[pricedItems,totals,deliveryDate,deliveryWindow]:deliverySlot===undefined?[pricedItems,totals,deliveryDate]:[pricedItems,totals,deliveryDate,deliverySlot])).digest('hex');
+    if(quote){preview={items,...totals,deliveryDate,deliverySlot,deliveryWindow,quoteKey,requiresPhoneConfirmation};return}
     if((guest||req.body?.quoteKey!==undefined)&&req.body?.quoteKey!==quoteKey)
      reject(409,'الإجمالي أو موعد التوصيل اتغيّر. راجع الطلب قبل التأكيد.');
     for(const {product,quantity,stockDebited} of items){
@@ -190,7 +194,7 @@ function checkout({guest=false,quote=false}={}){
      while(used.has(trackingCode({...draft,trackingCodeOffset},key)))trackingCodeOffset++;
     }
     const customer=guest?{username:name}:{username:user.displayName||user.username,email:user.email};
-    [order]=await Order.create([{orderNumber:100000+counter.seq,...identity,guestContactExpiresAt,guestPhoneHash:guest?guestPhoneFingerprint(phone):undefined,accountPhone:accountPhone||undefined,items,...totals,delivery:address,deliveryPin:guest?delivery.pin:undefined,requiresPhoneConfirmation,dailyRepeatCount,trackingCodeOffset,customer,status:initialStatus,statusHistory:[{status:initialStatus}],checkoutKey:key,deliveryDate,deliverySlot,paymentMethod:'cod',paymentStatus:'pending'}],{session});
+    [order]=await Order.create([{orderNumber:100000+counter.seq,...identity,guestContactExpiresAt,guestPhoneHash:guest?guestPhoneFingerprint(phone):undefined,accountPhone:accountPhone||undefined,items,...totals,delivery:address,deliveryPin:guest?delivery.pin:undefined,requiresPhoneConfirmation,dailyRepeatCount,trackingCodeOffset,customer,status:initialStatus,statusHistory:[{status:initialStatus}],checkoutKey:key,deliveryDate,deliverySlot,deliveryWindow,paymentMethod:'cod',paymentStatus:'pending'}],{session});
     if(guest)await GuestContact.create([{_id:order._id,...contact}],{session});
     if(cart){cart.items=[];await cart.save({session})}
    });
@@ -216,10 +220,10 @@ export const quoteGuestOrder=checkout({guest:true,quote:true});
 
 const trackAttemptsScript="local n=tonumber(redis.call('GET',KEYS[1]) or '0'); if n>=8 then return 0 end; n=redis.call('INCR',KEYS[1]); if n==1 then redis.call('EXPIRE',KEYS[1],ARGV[1]) end; return 1";
 const releaseTrackingAttempt="local n=tonumber(redis.call('GET',KEYS[1]) or '0'); if n==1 then redis.call('DEL',KEYS[1]) elseif n>1 then redis.call('DECR',KEYS[1]) end";
-const guestTrackingFields='orderNumber status statusHistory createdAt deliveryDate deliverySlot courierDeliveredAt requiresPhoneConfirmation';
+const guestTrackingFields='orderNumber status statusHistory createdAt deliveryDate deliverySlot deliveryWindow courierDeliveredAt requiresPhoneConfirmation';
 function guestTrackingSummary(order){
- const {orderNumber,status,statusHistory,createdAt,deliveryDate,deliverySlot,courierDeliveredAt,requiresPhoneConfirmation}=order;
- return {orderNumber,status,statusHistory,createdAt,deliveryDate,deliverySlot,courierDeliveredAt,requiresPhoneConfirmation};
+ const {orderNumber,status,statusHistory,createdAt,deliveryDate,deliverySlot,deliveryWindow,courierDeliveredAt,requiresPhoneConfirmation}=order;
+ return {orderNumber,status,statusHistory,createdAt,deliveryDate,deliverySlot,deliveryWindow,courierDeliveredAt,requiresPhoneConfirmation};
 }
 async function matchGuestOrder(req,res,includeItems=false){
  const phone=checkoutPhone(req.body?.phone),code=req.body?.code;

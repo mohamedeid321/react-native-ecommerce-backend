@@ -55,7 +55,7 @@ export function canUseAdminRoute(req){
   return hasAdminPermission(req.user,req.body?.status==='cancelled'?'orders.cancel':'orders.update');
  if(method==='PATCH'&&path==='/api/settings'){
   const keys=Object.keys(req.body||{});
-  const delivery=['deliveryFee','freeDeliveryThreshold','firstOrderFree','deliveryAreas'];
+  const delivery=['deliveryFee','freeDeliveryThreshold','firstOrderFree','deliveryAreas','deliverySchedule'];
   const operations=['acceptingOrders','cutoffHour'];
   return keys.length>0&&keys.every(key=>(delivery.includes(key)&&hasAdminPermission(req.user,'delivery.edit'))||
    (operations.includes(key)&&hasAdminPermission(req.user,'settings.edit')));
